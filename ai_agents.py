@@ -1,0 +1,120 @@
+import os
+import re
+import json
+import time
+from google import genai
+from db_and_errors import friendly_error
+
+CAIE_PAPER1_RUBRIC = (
+    "Cambridge IGCSE ESL (0510/0511) Paper 1: Content /6 + Language /9 = Total /15. "
+    "Caps: <85 words -> Content 1-2; Ex 5 omitted bullets -> Content <=2. "
+    "3-step Socratic protocol; NO full rewrites."
+)
+
+
+def _get_gemini_api_key() -> str:
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if key:
+        return key
+    try:
+        import streamlit as st
+        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    except Exception:
+        return ""
+
+
+def _extract_json_array(raw: str) -> str:
+    txt = (raw or "").strip()
+    if txt.startswith("```"):
+        txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
+    m = re.search(r"\[.*\]", txt, flags=re.DOTALL)
+    return m.group(0) if m else txt
+
+
+def _ask_gemini(agent_title: str, prompt: str, action: str) -> tuple[str, float]:
+    t0 = time.perf_counter()
+    api_key = _get_gemini_api_key()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is missing.")
+    client = genai.Client(api_key=api_key)
+    for attempt in range(3):
+        try:
+            resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
+            out = (resp.text or "").strip()
+            if not out:
+                raise RuntimeError("Empty response.")
+            secs = round(time.perf_counter() - t0, 2)
+            return f"[{agent_title} | {secs:.1f}s]\n\n{out}", secs
+        except Exception as e:
+            low = str(e).lower()
+            if ("429" in low or "503" in low or "quota" in low or "overloaded" in low) and attempt < 2:
+                time.sleep(4 * (attempt + 1))
+                continue
+            raise RuntimeError(friendly_error(e, action))
+
+
+def run_examiner(paper: str, skill_focus: str, topic_title: str, draft: str, omitted_bullets: int = 0) -> tuple[str, float]:
+    wc = len((draft or "").split())
+    return _ask_gemini(
+        "Examiner",
+        f"{CAIE_PAPER1_RUBRIC}\nTopic: {topic_title} | Skill: {skill_focus} | Words: {wc} | Omitted Ex 5 bullets: {omitted_bullets}\nOutput Step 1 Diagnostic Table (Content /6, Language /9, Total /15). No rewrites.\n\nDraft:\n{draft}",
+        "Examiner",
+    )
+
+
+def run_linguistics(draft: str, examiner_note: str) -> tuple[str, float]:
+    return _ask_gemini(
+        "Linguistics",
+        f"{CAIE_PAPER1_RUBRIC}\nOutput Step 2 Error Detection (tense, agreement, prepositions, register). No rewrites.\n\n{examiner_note}\n\nDraft:\n{draft}",
+        "Linguistics",
+    )
+
+
+def run_socratic(draft: str, diagnostic_note: str, assessment_mode: str = "Formative") -> tuple[str, float]:
+    if assessment_mode == "Summative":
+        return "[Socratic | Summative Mode]\n\nNo Socratic hints during Summative mode.", 0.0
+    return _ask_gemini(
+        "Socratic",
+        f"{CAIE_PAPER1_RUBRIC}\nOutput Step 3 Socratic Hints (3 guiding questions, no rewrites).\n\n{diagnostic_note}\n\nDraft:\n{draft}",
+        "Socratic",
+    )
+
+
+def run_summary(student_name: str, username: str, teacher_name: str, topic_title: str, attempt_no: int, examiner_note: str, linguistics_note: str, socratic_q: str) -> tuple[str, float]:
+    return _ask_gemini(
+        "Summary",
+        f"Write a 3-line wrap-up for {student_name} (@{username}) on '{topic_title}' (Attempt #{attempt_no}/3). No rewrites.\n{examiner_note}\n{linguistics_note}\n{socratic_q}",
+        "Summary",
+    )
+
+
+def _fallback_mcqs(topic_title: str, skill_focus: str) -> list[dict]:
+    qs = []
+    for i in range(15):
+        pillar = "Content" if i < 6 else "Language"
+        qs.append({
+            "pillar": pillar,
+            "difficulty": "Core" if i < 10 else "Extended",
+            "question": f"({skill_focus}) For '{topic_title}', which choice best fits CAIE Paper 1 item #{i+1}?",
+            "options": {"A": "Clear audience-matched point", "B": "Off-topic slang", "C": "Missing bullet coverage", "D": "Unchecked fragment"},
+            "answer": "A",
+            "explanation": "CAIE Paper 1 rewards direct task coverage and appropriate register.",
+        })
+    return qs
+
+
+def generate_tailored_mcqs(username: str, topic_title: str, skill_focus: str, attempt_number: int, student_level: str, all_weaknesses: str, socratic_history: str, content_q_count: int = 6, language_q_count: int = 9) -> list[dict]:
+    api_key = _get_gemini_api_key()
+    if not api_key:
+        return _fallback_mcqs(topic_title, skill_focus)
+    prompt = f"{CAIE_PAPER1_RUBRIC}\nCreate 15 MCQs for @{username} on '{topic_title}' ({skill_focus}), level={student_level}, weaknesses={all_weaknesses or 'General'}. Split: {content_q_count} Content, {language_q_count} Language. Return ONLY JSON array: [{{pillar,difficulty,question,options:{{A,B,C,D}},answer,explanation}}]."
+    client = genai.Client(api_key=api_key)
+    for _ in range(2):
+        try:
+            resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
+            data = json.loads(_extract_json_array(resp.text or ""))
+            if isinstance(data, list) and len(data) >= 5:
+                return (data + _fallback_mcqs(topic_title, skill_focus))[:15]
+        except Exception:
+            time.sleep(2)
+    return _fallback_mcqs(topic_title, skill_focus)
