@@ -4,12 +4,21 @@ import hashlib
 import threading
 from datetime import datetime, timedelta
 
-BASE_DATA_DIR = os.environ.get("ESL_DATA_DIR", "./ESL_Kings_Data")
-DB_FOLDER = os.path.join(BASE_DATA_DIR, "database")
-CONFIG_FOLDER = os.path.join(BASE_DATA_DIR, "config")
-REPORTS_FOLDER = os.path.join(BASE_DATA_DIR, "reports")
+try:
+    import streamlit as st
+except Exception:
+    st = None
 
-for _d in (BASE_DATA_DIR, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER):
+BASE_HUB = (
+    "/content/drive/MyDrive/ESL_Kings_Permanent_Hub"
+    if os.path.exists("/content/drive")
+    else os.path.join(os.getcwd(), "esl_kings_data")
+)
+DB_FOLDER = os.path.join(BASE_HUB, "01_Database")
+CONFIG_FOLDER = os.path.join(BASE_HUB, "02_Rubrics_and_Config")
+REPORTS_FOLDER = os.path.join(BASE_HUB, "03_Reports")
+
+for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER):
     os.makedirs(_d, exist_ok=True)
 
 DB_PATH = os.path.join(DB_FOLDER, "esl_kings.db")
@@ -20,6 +29,19 @@ DEFAULT_PASSWORD = "111"
 GRADE_9_SECTIONS = ["G9-A", "G9-B", "IG1"]
 GRADE_10_SECTIONS = ["A-IG", "B-IG", "IG2"]
 ALL_SECTIONS = GRADE_9_SECTIONS + GRADE_10_SECTIONS
+
+
+def sync_secrets_to_env():
+    """ينقل GEMINI_API_KEY من Streamlit Secrets إلى os.environ إذا لم يكن مضبوطاً."""
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        return
+    if st is not None:
+        try:
+            key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+            if key:
+                os.environ["GEMINI_API_KEY"] = key
+        except Exception:
+            pass
 
 
 def friendly_error(err: Exception, action: str = "completing your request") -> str:
@@ -44,6 +66,7 @@ def get_conn() -> sqlite3.Connection:
 
 
 def init_db():
+    sync_secrets_to_env()
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
