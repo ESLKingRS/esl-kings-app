@@ -1,7 +1,7 @@
 from datetime import date
 import streamlit as st
 import streamlit.components.v1 as components
-from db_and_errors import ALL_SECTIONS, friendly_error
+from db_and_errors import ALL_SECTIONS, friendly_error, init_db, sync_secrets_to_env
 from ui_theme import render_header, render_footer
 from help_guide import render_help_guide
 from store_actions import (
@@ -30,14 +30,18 @@ PAPER_1_SKILL_FOCUSES = [
 ]
 ASSESSMENT_MODES = ["Formative", "Summative"]
 st.set_page_config(page_title="ES'L / اسأل", layout="wide")
+sync_secrets_to_env()
+init_db()
 
 
 def _clear_student_widget_state():
+    """يمسح مفاتيح الكويز والمسودات عند الخروج."""
     for k in [k for k in st.session_state.keys() if k.startswith(("qa_", "quiz_", "dr_", "bq_", "bs_"))]:
         del st.session_state[k]
 
 
 def _sync_query_params():
+    """يستعيد الدور والمعلم من query_params."""
     qp = st.query_params
     if st.session_state.get("role") is None and qp.get("role") in ("student", "teacher"):
         st.session_state.role = qp.get("role")
@@ -46,6 +50,7 @@ def _sync_query_params():
 
 
 def _set_role(new_role: str | None):
+    """يبدّل البوابة بأمان ويعيد التحميل."""
     _clear_student_widget_state()
     st.session_state.role, st.session_state.submitting = new_role, False
     if new_role:
@@ -63,6 +68,7 @@ _sync_query_params()
 
 
 def _password_box(role: str, key_id: str):
+    """نموذج تغيير كلمة المرور."""
     with st.expander("Change Account Password"):
         with st.form(f"pw_{role}_{key_id}"):
             o = st.text_input("Current Password", type="password")
@@ -74,6 +80,7 @@ def _password_box(role: str, key_id: str):
 
 
 def _notifications_box(role: str, key_id: str):
+    """لوحة الإشعارات."""
     rows = get_notifications(role, key_id, limit=20)
     unread = sum(1 for r in rows if int(r[3] or 0) == 0)
     with st.expander(f"Notifications ({unread} Unread)", expanded=(unread > 0)):
@@ -92,6 +99,7 @@ def _notifications_box(role: str, key_id: str):
 
 
 def _schedule_table(meetings, hide_others: bool = False, current_user: str = ""):
+    """يعرض جدول مواعيد الساعات المكتبية."""
     if not meetings:
         st.info("No office-hour slots added yet.")
         return
@@ -109,6 +117,7 @@ def _schedule_table(meetings, hide_others: bool = False, current_user: str = "")
 
 
 def _approved_logs_section(username: str):
+    """يعرض السجلات المعتمدة فقط للطالب."""
     st.subheader("Approved Coaching Logs")
     approved = [r for r in get_student_logs(username) if int(r[13] or 0) == 1]
     if not approved:
@@ -122,6 +131,7 @@ def _approved_logs_section(username: str):
 
 
 def _quiz_section(username, topic_id, title, skill, att_num, case_label, cq, lq, wk, soc):
+    """يعرض الكويز المخصص مع مؤقت 240s ومنع التسليم إذا تُرك سؤال فارغ."""
     st.divider()
     st.subheader(f"15-Question Quiz ({case_label}) — 4-Minute Timer")
     quiz = get_mcq_quiz(username, topic_id)
@@ -178,6 +188,7 @@ def _quiz_section(username, topic_id, title, skill, att_num, case_label, cq, lq,
 
 
 def _home_page():
+    """الصفحة الرئيسية تحتوي فقط على Student Portal و Teacher Portal."""
     c1, c2 = st.columns(2)
     with c1:
         if st.button("Student Portal", use_container_width=True):
@@ -190,6 +201,10 @@ def _home_page():
 
 
 def _student_portal():
+    """بوابة الطالب مع ضمان ظهور مربع الكتابة دائماً."""
+    sync_secrets_to_env()
+    init_db()
+
     if st.session_state.student is None:
         with st.form("stu_login"):
             u, p = st.text_input("Username"), st.text_input("Password", type="password")
@@ -219,51 +234,105 @@ def _student_portal():
 
     topics = list_topics_for_teacher(stu["assigned_teacher"])
     slots = get_open_slots(stu["assigned_teacher"])
+
     if topics:
-        idx = st.selectbox("Select Topic", range(len(topics)), format_func=lambda i: f"#{topics[i][0]} [{topics[i][3]}] {topics[i][4]}", key=f"top_{stu['username']}", disabled=busy)
+        idx = st.selectbox(
+            "Select Topic",
+            range(len(topics)),
+            format_func=lambda i: f"#{topics[i][0]} [{topics[i][3]}] {topics[i][4]}",
+            key=f"top_{stu['username']}",
+            disabled=busy,
+        )
         tid, tpap, tskill, tmode, ttit, tprm, *_ = topics[idx]
-        st.info(f"**{ttit}** ({tmode} • {tskill})\n\n{tprm}")
-        if tmode == "Formative":
-            st.caption("🟢 **Formative Mode:** Socratic coaching hints are active after submission (once approved by your teacher).")
+    else:
+        tid, tpap, tskill, tmode, ttit, tprm = (
+            0,
+            "Paper 1 (Reading & Writing — 0510/0511)",
+            "Ex 5 Informal Email",
+            "Formative",
+            "Free Practice / Topic Pending",
+            "No topic is assigned yet by your teacher. You can draft below, and ask your teacher to save a topic before submitting.",
+        )
+        st.warning("No topic assigned yet by your teacher — fallback writing box is active.")
+
+    st.info(f"**{ttit}** ({tmode} • {tskill})\n\n{tprm}")
+    if tmode == "Formative":
+        st.caption("🟢 **Formative Mode:** Socratic coaching hints are active after submission (once approved by your teacher).")
+    else:
+        st.caption("🟠 **Summative Mode:** Formal check — no Socratic hints during this attempt.")
+
+    stats = get_attempt_stats(stu["username"], tid) if tid else {
+        "used": 0,
+        "best": 0,
+        "can_submit": True,
+        "weighting": {"weighted_score": 0.0},
+        "quiz_unlocked": False,
+        "case_label": "0 Attempt(s)",
+        "content_q_count": 6,
+        "language_q_count": 9,
+        "all_weaknesses": "",
+        "all_socratic": "",
+    }
+    st.write(f"Attempts: **{stats['used']}/3** | Best: **{stats['best']}/15** | Weighted Writing: **{stats['weighting']['weighted_score']}/15**")
+
+    draft = st.text_area(
+        "Write Your Paper 1 Answer",
+        height=180,
+        key=f"dr_{stu['username']}_{tid}",
+        disabled=busy,
+    )
+    omitted = (
+        st.number_input("Omitted Bullet Points (Ex 5 only)", min_value=0, max_value=3, value=0, key=f"om_{stu['username']}_{tid}", disabled=busy)
+        if "Ex 5" in tskill
+        else 0
+    )
+
+    if st.button("Submit Attempt", disabled=(not stats["can_submit"]) or busy):
+        if len(draft.strip().split()) < 5:
+            st.warning("Write at least 5 words.")
+        elif not tid:
+            st.warning("Ask your teacher to save a topic first so your attempt can be linked to a topic ID.")
         else:
-            st.caption("🟠 **Summative Mode:** Formal check — no Socratic hints during this attempt.")
-        stats = get_attempt_stats(stu["username"], tid)
-        st.write(f"Attempts: **{stats['used']}/3** | Best: **{stats['best']}/15** | Weighted Writing: **{stats['weighting']['weighted_score']}/15**")
-        draft = st.text_area("Write Your Paper 1 Answer", height=160, key=f"dr_{stu['username']}_{tid}", disabled=busy)
-        omitted = st.number_input("Omitted Bullet Points (Ex 5 only)", min_value=0, max_value=3, value=0, key=f"om_{stu['username']}_{tid}", disabled=busy) if "Ex 5" in tskill else 0
-        if st.button("Submit Attempt", disabled=(not stats["can_submit"]) or busy):
-            if len(draft.strip().split()) < 5:
-                st.warning("Write at least 5 words.")
-            else:
-                st.session_state.submitting = True
-                box, prog = st.empty(), st.progress(10, text="10% — Running Agent: Examiner...")
-                box.info("Working Agent: **Examiner**")
-                try:
-                    att = stats["used"] + 1
-                    ex, _ = run_examiner(tpap, tskill, ttit, draft.strip(), omitted_bullets=int(omitted))
-                    prog.progress(35, text="35% — Running Agent: Linguistics...")
-                    box.info("Working Agent: **Linguistics**")
-                    li, _ = run_linguistics(draft.strip(), ex)
-                    prog.progress(65, text="65% — Running Agent: Socratic...")
-                    box.info("Working Agent: **Socratic**")
-                    so, _ = run_socratic(draft.strip(), f"{ex}\n{li}", assessment_mode=tmode)
-                    prog.progress(88, text="88% — Running Agent: Summary...")
-                    box.info("Working Agent: **Summary**")
-                    su, _ = run_summary(stu["display_name"], stu["username"], stu["assigned_teacher"], ttit, att, ex, li, so)
-                    save_attempt_log(stu["username"], stu["display_name"], stu["assigned_teacher"], tid, ttit, att, tpap, tskill, draft.strip(), f"{ex}\n\n{li}", so, su, omitted_bullets=int(omitted))
-                    prog.progress(100, text="100% — Submitted for Teacher Approval")
-                    box.success("Submitted! Feedback will appear in **Approved Coaching Logs** after teacher approval.")
-                    st.session_state.submitting = False
-                except Exception as e:
-                    prog.empty()
-                    box.empty()
-                    st.session_state.submitting = False
-                    st.error(friendly_error(e, "submitting attempt"))
-        if stats["quiz_unlocked"]:
-            _quiz_section(stu["username"], tid, ttit, tskill, max(1, stats["used"]), stats["case_label"], stats["content_q_count"], stats["language_q_count"], stats["all_weaknesses"], stats["all_socratic"])
-        ind = get_indoor_worksheet_grade(stu["username"], tid)
-        if ind:
-            st.success(f"Classroom Worksheet Score: **{ind[0]}/15**")
+            st.session_state.submitting = True
+            box, prog = st.empty(), st.progress(10, text="10% — Running Agent: Examiner...")
+            box.info("Working Agent: **Examiner**")
+            try:
+                att = stats["used"] + 1
+                ex, _ = run_examiner(tpap, tskill, ttit, draft.strip(), omitted_bullets=int(omitted))
+                prog.progress(35, text="35% — Running Agent: Linguistics...")
+                box.info("Working Agent: **Linguistics**")
+                li, _ = run_linguistics(draft.strip(), ex)
+                prog.progress(65, text="65% — Running Agent: Socratic...")
+                box.info("Working Agent: **Socratic**")
+                so, _ = run_socratic(draft.strip(), f"{ex}\n{li}", assessment_mode=tmode)
+                prog.progress(88, text="88% — Running Agent: Summary...")
+                box.info("Working Agent: **Summary**")
+                su, _ = run_summary(stu["display_name"], stu["username"], stu["assigned_teacher"], ttit, att, ex, li, so)
+                save_attempt_log(
+                    stu["username"], stu["display_name"], stu["assigned_teacher"],
+                    tid, ttit, att, tpap, tskill, draft.strip(),
+                    f"{ex}\n\n{li}", so, su, omitted_bullets=int(omitted),
+                )
+                prog.progress(100, text="100% — Submitted for Teacher Approval")
+                box.success("Submitted! Feedback will appear in **Approved Coaching Logs** after teacher approval.")
+                st.rerun()
+            except Exception as e:
+                prog.empty()
+                box.empty()
+                st.error(friendly_error(e, "submitting attempt"))
+            finally:
+                st.session_state.submitting = False
+
+    if tid and stats["quiz_unlocked"]:
+        _quiz_section(
+            stu["username"], tid, ttit, tskill,
+            max(1, stats["used"]), stats["case_label"],
+            stats["content_q_count"], stats["language_q_count"],
+            stats["all_weaknesses"], stats["all_socratic"],
+        )
+    ind = get_indoor_worksheet_grade(stu["username"], tid) if tid else None
+    if ind:
+        st.success(f"Classroom Worksheet Score: **{ind[0]}/15**")
 
     st.divider()
     st.subheader("Office-Hour Schedule")
@@ -286,6 +355,10 @@ def _student_portal():
 
 
 def _teacher_portal():
+    """بوابة المعلم."""
+    sync_secrets_to_env()
+    init_db()
+
     if st.session_state.teacher is None:
         mode = st.radio("Choose Action", ["Sign In", "Sign Up"], horizontal=True)
         with st.form("tea_auth"):
