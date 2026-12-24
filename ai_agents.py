@@ -3,7 +3,7 @@ import re
 import json
 import time
 from google import genai
-from db_and_errors import friendly_error
+from db_and_errors import friendly_error, sync_secrets_to_env
 
 CAIE_PAPER1_RUBRIC = (
     "Cambridge IGCSE ESL (0510/0511) Paper 1: Content /6 + Language /9 = Total /15. "
@@ -13,14 +13,8 @@ CAIE_PAPER1_RUBRIC = (
 
 
 def _get_gemini_api_key() -> str:
-    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    if key:
-        return key
-    try:
-        import streamlit as st
-        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
-    except Exception:
-        return ""
+    sync_secrets_to_env()
+    return (os.environ.get("GEMINI_API_KEY") or "").strip()
 
 
 def _extract_json_array(raw: str) -> str:
