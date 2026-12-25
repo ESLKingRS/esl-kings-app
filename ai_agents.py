@@ -12,17 +12,60 @@ CAIE_PAPER1_RUBRIC = (
     "3-step Socratic protocol; NO full rewrites."
 )
 
-# قائمة نماذج احتياطية لتجنب 404 إذا كان أحد الأسماء غير متاح لمفتاحك/مشروعك
-MODEL_CANDIDATES = [
-    "gemini-flash-latest",
+PREFERRED_MODELS = [
+    "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-1.5-flash",
 ]
+
+_RESOLVED_MODEL_CACHE: str | None = None
 
 
 def _get_api_key() -> str:
     sync_secrets_to_env()
     return (os.environ.get("GEMINI_API_KEY") or "").strip()
+
+
+def _normalize_model_id(name: str) -> str:
+    n = (name or "").strip()
+    return n.split("models/", 1)[1] if n.startswith("models/") else n
+
+
+def _resolve_model_id(client: genai.Client, force_refresh: bool = False) -> str:
+    global _RESOLVED_MODEL_CACHE
+    if _RESOLVED_MODEL_CACHE and not force_refresh:
+        return _RESOLVED_MODEL_CACHE
+
+    available: list[str] = []
+    try:
+        for m in client.models.list():
+            mid = _normalize_model_id(getattr(m, "name", "") or "")
+            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            methods_str = " ".join(str(x).lower() for x in methods)
+            if mid and ("generate" in methods_str or not methods):
+                available.append(mid)
+    except Exception:
+        available = []
+
+    # 1) Prefer known fast models if present in the account's list
+    for pref in PREFERRED_MODELS:
+        for avail in available:
+            if avail == pref or avail.startswith(pref):
+                _RESOLVED_MODEL_CACHE = avail
+                return avail
+
+    # 2) Otherwise pick the first Gemini flash/pro model available
+    for avail in available:
+        if "gemini" in avail and ("flash" in avail or "pro" in avail):
+            _RESOLVED_MODEL_CACHE = avail
+            return avail
+
+    if available:
+        _RESOLVED_MODEL_CACHE = available[0]
+        return available[0]
+
+    return PREFERRED_MODELS[0]
 
 
 def _extract_json_array(raw: str) -> str:
@@ -43,19 +86,17 @@ def _extract_json_object(raw: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _generate_with_fallback(client: genai.Client, prompt: str, config: types.GenerateContentConfig):
-    last_err = None
-    for model_id in MODEL_CANDIDATES:
-        try:
-            resp = client.models.generate_content(model=model_id, contents=prompt, config=config)
-            return resp, model_id
-        except Exception as e:
-            last_err = e
-            msg = str(e).lower()
-            if "404" in msg or "not_found" in msg or "no longer available" in msg:
-                continue
-            raise
-    raise last_err
+def _generate_with_auto_model(client: genai.Client, prompt: str, config: types.GenerateContentConfig):
+    model_id = _resolve_model_id(client, force_refresh=False)
+    try:
+        return client.models.generate_content(model=model_id, contents=prompt, config=config), model_id
+    except Exception as e:
+        msg = str(e).lower()
+        if "404" in msg or "not_found" in msg or "no longer available" in msg:
+            refreshed = _resolve_model_id(client, force_refresh=True)
+            if refreshed and refreshed != model_id:
+                return client.models.generate_content(model=refreshed, contents=prompt, config=config), refreshed
+        raise
 
 
 def _ask_gemini(agent_title: str, prompt: str, action: str, max_tokens: int = 450) -> tuple[str, float]:
@@ -66,7 +107,7 @@ def _ask_gemini(agent_title: str, prompt: str, action: str, max_tokens: int = 45
     client = genai.Client(api_key=api_key)
     cfg = types.GenerateContentConfig(max_output_tokens=max_tokens, temperature=0.3)
     try:
-        resp, _ = _generate_with_fallback(client, prompt, cfg)
+        resp, _ = _generate_with_auto_model(client, prompt, cfg)
         out = (resp.text or "").strip()
         if not out:
             raise RuntimeError("Empty response.")
@@ -119,7 +160,7 @@ def run_attempt_bundle(
         response_mime_type="application/json",
     )
     try:
-        resp, _ = _generate_with_fallback(client, prompt, cfg)
+        resp, used_model = _generate_with_auto_model(client, prompt, cfg)
         raw = (resp.text or "").strip()
         if not raw:
             raise RuntimeError("Empty response.")
@@ -133,10 +174,10 @@ def run_attempt_bundle(
         ).strip()
         su_txt = str(parsed.get("summary") or "Attempt evaluated.").strip()
         return {
-            "examiner": f"[Examiner | {secs:.1f}s]\n\n{ex_txt}",
-            "linguistics": f"[Linguistics | {secs:.1f}s]\n\n{li_txt}",
-            "socratic": f"[Socratic | {secs:.1f}s]\n\n{so_txt}",
-            "summary": f"[Summary | {secs:.1f}s]\n\n{su_txt}",
+            "examiner": f"[Examiner | {used_model} | {secs:.1f}s]\n\n{ex_txt}",
+            "linguistics": f"[Linguistics | {used_model} | {secs:.1f}s]\n\n{li_txt}",
+            "socratic": f"[Socratic | {used_model} | {secs:.1f}s]\n\n{so_txt}",
+            "summary": f"[Summary | {used_model} | {secs:.1f}s]\n\n{su_txt}",
             "seconds": secs,
         }
     except Exception as e:
@@ -204,7 +245,7 @@ def generate_tailored_mcqs(username: str, topic_title: str, skill_focus: str, at
     prompt = f"{CAIE_PAPER1_RUBRIC}\nCreate 15 MCQs for @{username} on '{topic_title}' ({skill_focus}), level={student_level}, weaknesses={all_weaknesses or 'General'}. Split: {content_q_count} Content, {language_q_count} Language. Return ONLY JSON array: [{{pillar,difficulty,question,options:{{A,B,C,D}},answer,explanation}}]."
     client = genai.Client(api_key=api_key)
     try:
-        resp, _ = _generate_with_fallback(
+        resp, _ = _generate_with_auto_model(
             client,
             prompt,
             types.GenerateContentConfig(max_output_tokens=1800, temperature=0.3),
