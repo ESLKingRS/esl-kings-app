@@ -47,16 +47,14 @@ def _resolve_model_id(client: genai.Client, force_refresh: bool = False) -> str:
     except Exception:
         available = []
 
-    # 1) Prefer known fast models if present in the account's list
     for pref in PREFERRED_MODELS:
         for avail in available:
             if avail == pref or avail.startswith(pref):
                 _RESOLVED_MODEL_CACHE = avail
                 return avail
 
-    # 2) Otherwise pick the first Gemini flash/pro model available
     for avail in available:
-        if "gemini" in avail and ("flash" in avail or "pro" in avail):
+        if "gemini" in avail and ("flash" in avail or "pro" in avail or "helium" in avail):
             _RESOLVED_MODEL_CACHE = avail
             return avail
 
@@ -87,15 +85,35 @@ def _extract_json_object(raw: str) -> dict:
 
 def _generate_with_auto_model(client: genai.Client, prompt: str, config: types.GenerateContentConfig):
     model_id = _resolve_model_id(client, force_refresh=False)
-    try:
-        return client.models.generate_content(model=model_id, contents=prompt, config=config), model_id
-    except Exception as e:
-        msg = str(e).lower()
-        if "404" in msg or "not_found" in msg or "no longer available" in msg:
-            refreshed = _resolve_model_id(client, force_refresh=True)
-            if refreshed and refreshed != model_id:
-                return client.models.generate_content(model=refreshed, contents=prompt, config=config), refreshed
-        raise
+    delays = (2.0, 5.0, 10.0)
+    candidate_queue = [model_id] + [m for m in PREFERRED_MODELS if m != model_id]
+    queue_idx = 0
+
+    for attempt_idx in range(len(delays) + 3):
+        current_model = candidate_queue[min(queue_idx, len(candidate_queue) - 1)]
+        try:
+            resp = client.models.generate_content(model=current_model, contents=prompt, config=config)
+            globals()["_RESOLVED_MODEL_CACHE"] = current_model
+            return resp, current_model
+        except Exception as e:
+            msg = str(e).lower()
+            if "404" in msg or "not_found" in msg or "no longer available" in msg:
+                if queue_idx + 1 < len(candidate_queue):
+                    queue_idx += 1
+                    continue
+                refreshed = _resolve_model_id(client, force_refresh=True)
+                if refreshed and refreshed != current_model:
+                    candidate_queue.append(refreshed)
+                    queue_idx += 1
+                    continue
+            is_transient = any(
+                k in msg
+                for k in ("429", "resource_exhausted", "503", "unavailable", "overloaded", "deadline")
+            )
+            if is_transient and attempt_idx < len(delays):
+                time.sleep(delays[attempt_idx])
+                continue
+            raise
 
 
 def _ask_gemini(agent_title: str, prompt: str, action: str, max_tokens: int = 450) -> tuple[str, float]:
@@ -104,7 +122,7 @@ def _ask_gemini(agent_title: str, prompt: str, action: str, max_tokens: int = 45
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing.")
     client = genai.Client(api_key=api_key)
-    cfg = types.GenerateContentConfig(max_output_tokens=max_tokens, temperature=0.3)
+    cfg = types.GenerateContentConfig(max_output_tokens=max_tokens)
     try:
         resp, _ = _generate_with_auto_model(client, prompt, cfg)
         out = (resp.text or "").strip()
@@ -148,14 +166,13 @@ def run_attempt_bundle(
         f"Socratic rule: {socratic_rule}\n"
         "Return ONLY valid JSON with keys: "
         '{"examiner": "...", "linguistics": "...", "socratic": "...", "summary": "..."}\n'
-        "No full rewrites in any field.\n\n"
+        "Keep each field concise; NO full rewrites.\n\n"
         f"Draft:\n{draft}"
     )
 
     client = genai.Client(api_key=api_key)
     cfg = types.GenerateContentConfig(
-        max_output_tokens=1500,
-        temperature=0.3,
+        max_output_tokens=1050,
         response_mime_type="application/json",
     )
     try:
@@ -169,7 +186,11 @@ def run_attempt_bundle(
         li_txt = str(parsed.get("linguistics") or "No additional linguistics notes.").strip()
         so_txt = str(
             parsed.get("socratic")
-            or ("No Socratic hints during Summative mode." if assessment_mode == "Summative" else "Review your thesis and supporting examples.")
+            or (
+                "No Socratic hints during Summative mode."
+                if assessment_mode == "Summative"
+                else "Review your thesis and supporting examples."
+            )
         ).strip()
         su_txt = str(parsed.get("summary") or "Attempt evaluated.").strip()
         return {
@@ -247,7 +268,7 @@ def generate_tailored_mcqs(username: str, topic_title: str, skill_focus: str, at
         resp, _ = _generate_with_auto_model(
             client,
             prompt,
-            types.GenerateContentConfig(max_output_tokens=1800, temperature=0.3),
+            types.GenerateContentConfig(max_output_tokens=1600),
         )
         data = json.loads(_extract_json_array(resp.text or ""))
         if isinstance(data, list) and len(data) >= 5:
