@@ -11,7 +11,13 @@ CAIE_PAPER1_RUBRIC = (
     "Caps: <85 words -> Content 1-2; Ex 5 omitted bullets -> Content <=2. "
     "3-step Socratic protocol; NO full rewrites."
 )
-MODEL_NAME = "gemini-2.5-flash"
+
+# قائمة نماذج احتياطية لتجنب 404 إذا كان أحد الأسماء غير متاح لمفتاحك/مشروعك
+MODEL_CANDIDATES = [
+    "gemini-flash-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+]
 
 
 def _get_api_key() -> str:
@@ -37,6 +43,21 @@ def _extract_json_object(raw: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _generate_with_fallback(client: genai.Client, prompt: str, config: types.GenerateContentConfig):
+    last_err = None
+    for model_id in MODEL_CANDIDATES:
+        try:
+            resp = client.models.generate_content(model=model_id, contents=prompt, config=config)
+            return resp, model_id
+        except Exception as e:
+            last_err = e
+            msg = str(e).lower()
+            if "404" in msg or "not_found" in msg or "no longer available" in msg:
+                continue
+            raise
+    raise last_err
+
+
 def _ask_gemini(agent_title: str, prompt: str, action: str, max_tokens: int = 450) -> tuple[str, float]:
     t0 = time.perf_counter()
     api_key = _get_api_key()
@@ -45,7 +66,7 @@ def _ask_gemini(agent_title: str, prompt: str, action: str, max_tokens: int = 45
     client = genai.Client(api_key=api_key)
     cfg = types.GenerateContentConfig(max_output_tokens=max_tokens, temperature=0.3)
     try:
-        resp = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=cfg)
+        resp, _ = _generate_with_fallback(client, prompt, cfg)
         out = (resp.text or "").strip()
         if not out:
             raise RuntimeError("Empty response.")
@@ -98,7 +119,7 @@ def run_attempt_bundle(
         response_mime_type="application/json",
     )
     try:
-        resp = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=cfg)
+        resp, _ = _generate_with_fallback(client, prompt, cfg)
         raw = (resp.text or "").strip()
         if not raw:
             raise RuntimeError("Empty response.")
@@ -183,10 +204,10 @@ def generate_tailored_mcqs(username: str, topic_title: str, skill_focus: str, at
     prompt = f"{CAIE_PAPER1_RUBRIC}\nCreate 15 MCQs for @{username} on '{topic_title}' ({skill_focus}), level={student_level}, weaknesses={all_weaknesses or 'General'}. Split: {content_q_count} Content, {language_q_count} Language. Return ONLY JSON array: [{{pillar,difficulty,question,options:{{A,B,C,D}},answer,explanation}}]."
     client = genai.Client(api_key=api_key)
     try:
-        resp = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=prompt,
-            config=types.GenerateContentConfig(max_output_tokens=1800, temperature=0.3),
+        resp, _ = _generate_with_fallback(
+            client,
+            prompt,
+            types.GenerateContentConfig(max_output_tokens=1800, temperature=0.3),
         )
         data = json.loads(_extract_json_array(resp.text or ""))
         if isinstance(data, list) and len(data) >= 5:
