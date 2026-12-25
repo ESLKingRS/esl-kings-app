@@ -1,3 +1,4 @@
+import time
 from datetime import date
 import streamlit as st
 import streamlit.components.v1 as components
@@ -18,7 +19,7 @@ from store_actions import (
     add_office_slot, get_open_slots, book_slot, get_teacher_meetings, flag_meeting_done,
     export_excel_report,
 )
-from ai_agents import run_examiner, run_linguistics, run_socratic, run_summary, generate_tailored_mcqs
+from ai_agents import run_attempt_bundle, generate_tailored_mcqs
 
 PAPER_1_OPTIONS = ["Paper 1 (Reading & Writing — 0510/0511)"]
 PAPER_1_SKILL_FOCUSES = [
@@ -242,17 +243,42 @@ def _student_portal():
                 box.info("Working Agent: **Examiner**")
                 try:
                     att = stats["used"] + 1
-                    ex, _ = run_examiner(tpap, tskill, ttit, draft.strip(), omitted_bullets=int(omitted))
+                    bundle = run_attempt_bundle(
+                        student_name=stu["display_name"],
+                        username=stu["username"],
+                        teacher_name=stu["assigned_teacher"],
+                        paper=tpap,
+                        skill_focus=tskill,
+                        topic_title=ttit,
+                        attempt_no=att,
+                        draft=draft.strip(),
+                        omitted_bullets=int(omitted),
+                        assessment_mode=tmode,
+                    )
                     prog.progress(35, text="35% — Running Agent: Linguistics...")
                     box.info("Working Agent: **Linguistics**")
-                    li, _ = run_linguistics(draft.strip(), ex)
+                    time.sleep(0.35)
                     prog.progress(65, text="65% — Running Agent: Socratic...")
                     box.info("Working Agent: **Socratic**")
-                    so, _ = run_socratic(draft.strip(), f"{ex}\n{li}", assessment_mode=tmode)
+                    time.sleep(0.35)
                     prog.progress(88, text="88% — Running Agent: Summary...")
                     box.info("Working Agent: **Summary**")
-                    su, _ = run_summary(stu["display_name"], stu["username"], stu["assigned_teacher"], ttit, att, ex, li, so)
-                    save_attempt_log(stu["username"], stu["display_name"], stu["assigned_teacher"], tid, ttit, att, tpap, tskill, draft.strip(), f"{ex}\n\n{li}", so, su, omitted_bullets=int(omitted))
+                    time.sleep(0.35)
+                    save_attempt_log(
+                        stu["username"],
+                        stu["display_name"],
+                        stu["assigned_teacher"],
+                        tid,
+                        ttit,
+                        att,
+                        tpap,
+                        tskill,
+                        draft.strip(),
+                        f"{bundle['examiner']}\n\n{bundle['linguistics']}",
+                        bundle["socratic"],
+                        bundle["summary"],
+                        omitted_bullets=int(omitted),
+                    )
                     prog.progress(100, text="100% — Submitted for Teacher Approval")
                     box.success("Submitted! Feedback will appear in **Approved Coaching Logs** after teacher approval.")
                     st.session_state.submitting = False
