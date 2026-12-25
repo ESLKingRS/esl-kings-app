@@ -6,3 +6,4 @@ __pycache__/
 .env
 .streamlit/secrets.toml
 ESL_Kings_Permanent_Hub/
+esl_kings_data/
