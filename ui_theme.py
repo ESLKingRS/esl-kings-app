@@ -26,7 +26,7 @@ def render_header(on_home_callback=None):
                 on_home_callback()
     t = THEMES[st.session_state.theme]
     apply_theme(st.session_state.theme)
-    svg = f'<svg width="78" height="80" viewBox="0 0 84 86" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto 4px auto;"><path d="M28 15L34 7L42 13L50 7L56 15H28Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="2"/><path d="M14 20H70V44C70 61 42 77 42 77C42 77 14 61 14 44V20Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="3"/><text x="42" y="48" text-anchor="middle" fill="{t["shield_text"]}" font-weight="800" font-size="15">R &amp; S</text></svg>'
+    svg = f'<svg width="78" height="80" viewBox="0 0 84 86" fill="none" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="display:block;margin:0 auto 4px auto;"><path d="M28 15L34 7L42 13L50 7L56 15H28Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="2"/><path d="M14 20H70V44C70 61 42 77 42 77C42 77 14 61 14 44V20Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="3"/><text x="42" y="48" text-anchor="middle" fill="{t["shield_text"]}" font-weight="800" font-size="15">R &amp; S</text></svg>'
     st.markdown(f'<div class="esl-hero">{svg}<div class="esl-hero-title">ES\'L / اسأل</div><p class="esl-hero-sub">Web application co-pilot assistant for IGCSE ESL assessment • Paper 1 (0510/0511)</p></div>', unsafe_allow_html=True)
 
 
