@@ -13,10 +13,9 @@ CAIE_PAPER1_RUBRIC = (
 )
 
 PREFERRED_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-lite",
-    "gemini-1.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-helium",
 ]
 
 _RESOLVED_MODEL_CACHE: str | None = None
