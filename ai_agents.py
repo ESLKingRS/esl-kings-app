@@ -12,7 +12,7 @@ CAIE_PAPER1_RUBRIC = (
 )
 
 
-def _get_gemini_api_key() -> str:
+def _get_api_key() -> str:
     sync_secrets_to_env()
     return (os.environ.get("GEMINI_API_KEY") or "").strip()
 
@@ -27,11 +27,11 @@ def _extract_json_array(raw: str) -> str:
 
 def _ask_gemini(agent_title: str, prompt: str, action: str) -> tuple[str, float]:
     t0 = time.perf_counter()
-    api_key = _get_gemini_api_key()
+    api_key = _get_api_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing.")
     client = genai.Client(api_key=api_key)
-    for attempt in range(3):
+    for attempt in range(2):
         try:
             resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
             out = (resp.text or "").strip()
@@ -41,8 +41,8 @@ def _ask_gemini(agent_title: str, prompt: str, action: str) -> tuple[str, float]
             return f"[{agent_title} | {secs:.1f}s]\n\n{out}", secs
         except Exception as e:
             low = str(e).lower()
-            if ("429" in low or "503" in low or "quota" in low or "overloaded" in low) and attempt < 2:
-                time.sleep(4 * (attempt + 1))
+            if ("503" in low or "overloaded" in low or "unavailable" in low) and attempt == 0:
+                time.sleep(2)
                 continue
             raise RuntimeError(friendly_error(e, action))
 
@@ -98,17 +98,16 @@ def _fallback_mcqs(topic_title: str, skill_focus: str) -> list[dict]:
 
 
 def generate_tailored_mcqs(username: str, topic_title: str, skill_focus: str, attempt_number: int, student_level: str, all_weaknesses: str, socratic_history: str, content_q_count: int = 6, language_q_count: int = 9) -> list[dict]:
-    api_key = _get_gemini_api_key()
+    api_key = _get_api_key()
     if not api_key:
         return _fallback_mcqs(topic_title, skill_focus)
     prompt = f"{CAIE_PAPER1_RUBRIC}\nCreate 15 MCQs for @{username} on '{topic_title}' ({skill_focus}), level={student_level}, weaknesses={all_weaknesses or 'General'}. Split: {content_q_count} Content, {language_q_count} Language. Return ONLY JSON array: [{{pillar,difficulty,question,options:{{A,B,C,D}},answer,explanation}}]."
     client = genai.Client(api_key=api_key)
-    for _ in range(2):
-        try:
-            resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
-            data = json.loads(_extract_json_array(resp.text or ""))
-            if isinstance(data, list) and len(data) >= 5:
-                return (data + _fallback_mcqs(topic_title, skill_focus))[:15]
-        except Exception:
-            time.sleep(2)
+    try:
+        resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
+        data = json.loads(_extract_json_array(resp.text or ""))
+        if isinstance(data, list) and len(data) >= 5:
+            return (data + _fallback_mcqs(topic_title, skill_focus))[:15]
+    except Exception:
+        pass
     return _fallback_mcqs(topic_title, skill_focus)
