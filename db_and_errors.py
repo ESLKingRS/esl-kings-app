@@ -32,7 +32,6 @@ ALL_SECTIONS = GRADE_9_SECTIONS + GRADE_10_SECTIONS
 
 
 def sync_secrets_to_env():
-    """ينقل GEMINI_API_KEY من Streamlit Secrets إلى os.environ إذا لم يكن مضبوطاً."""
     if os.environ.get("GEMINI_API_KEY", "").strip():
         return
     if st is not None:
@@ -51,7 +50,7 @@ def friendly_error(err: Exception, action: str = "completing your request") -> s
     if "503" in low or "overloaded" in low or "unavailable" in low:
         return f"AI service is busy while {action}. Please try again."
     if "api_key" in low or "401" in low or "403" in low:
-        return f"API key issue while {action}. Check GEMINI_API_KEY in Streamlit Secrets."
+        return f"API key issue while {action}. Check GEMINI_API_KEY."
     return f"Issue while {action}: {str(err)[:180]}"
 
 
