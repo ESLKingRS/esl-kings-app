@@ -9,15 +9,12 @@
     "language": 9,
     "target_words": "120-160",
     "under_85_content_cap": "1-2",
-    "ex5_omitted_cap": 2
+    "ex5_omitted_1_or_2_bullets_content_cap": 2
   },
   "socratic_protocol": [
-    "Step 1: Diagnostic Table",
-    "Step 2: Error Detection",
-    "Step 3: Socratic Hints"
+    "Step 1: Diagnostic Table (Content /6, Language /9, Total /15)",
+    "Step 2: Error Detection (tense, agreement, prepositions, register)",
+    "Step 3: Socratic Hints (targeted questions, zero full rewrites)"
   ],
-  "quiz": {
-    "questions": 15,
-    "timer_seconds": 240
-  }
+  "quiz": {"questions": 15, "timer_seconds": 240}
 }
