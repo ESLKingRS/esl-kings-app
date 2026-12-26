@@ -1,24 +1,21 @@
+# ==============================================================================
+# FILE: db_and_errors.py (GITHUB / STREAMLIT CLOUD)
+# قاعدة البيانات المحلية، إصلاح الحسابات الافتراضية، ومعالجة الأخطاء
+# ==============================================================================
+
 import os
 import sqlite3
 import hashlib
 import threading
 from datetime import datetime, timedelta
 
-try:
-    import streamlit as st
-except Exception:
-    st = None
-
-BASE_HUB = (
-    "/content/drive/MyDrive/ESL_Kings_Permanent_Hub"
-    if os.path.exists("/content/drive")
-    else os.path.join(os.getcwd(), "esl_kings_data")
-)
+BASE_HUB = os.path.join(os.getcwd(), "esl_kings_data")
 DB_FOLDER = os.path.join(BASE_HUB, "01_Database")
 CONFIG_FOLDER = os.path.join(BASE_HUB, "02_Rubrics_and_Config")
 REPORTS_FOLDER = os.path.join(BASE_HUB, "03_Reports")
+EVIDENCE_FOLDER = os.path.join(BASE_HUB, "04_Evidence")
 
-for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER):
+for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER, EVIDENCE_FOLDER):
     os.makedirs(_d, exist_ok=True)
 
 DB_PATH = os.path.join(DB_FOLDER, "esl_kings.db")
@@ -30,42 +27,73 @@ GRADE_9_SECTIONS = ["G9-A", "G9-B", "IG1"]
 GRADE_10_SECTIONS = ["A-IG", "B-IG", "IG2"]
 ALL_SECTIONS = GRADE_9_SECTIONS + GRADE_10_SECTIONS
 
-
-def sync_secrets_to_env():
-    if os.environ.get("GEMINI_API_KEY", "").strip():
-        return
-    if st is not None:
-        try:
-            key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
-            if key:
-                os.environ["GEMINI_API_KEY"] = key
-        except Exception:
-            pass
+DEFAULT_STUDENTS = [
+    ("layla_0510", "Layla Mansour", "Rania_ESL", "Grade 10", "A-IG"),
+    ("omar_0511", "Omar Haddad", "Tariq_ESL", "Grade 10", "B-IG"),
+    ("salma_0510", "Salma Nasser", "Nadia_ESL", "Grade 9", "G9-A"),
+    ("karim_0511", "Karim Zaid", "Rania_ESL", "Grade 9", "G9-B"),
+]
 
 
 def friendly_error(err: Exception, action: str = "completing your request") -> str:
+    """يحوّل الأخطاء التقنية إلى رسالة واضحة."""
     low = str(err).lower()
     if "429" in low or "quota" in low or "rate" in low:
         return f"Rate limit reached while {action}. Please wait and try again."
     if "503" in low or "overloaded" in low or "unavailable" in low:
         return f"AI service is busy while {action}. Please try again."
     if "api_key" in low or "401" in low or "403" in low:
-        return f"API key issue while {action}. Check GEMINI_API_KEY."
+        return f"API key issue while {action}. Check GEMINI_API_KEY in Secrets."
     return f"Issue while {action}: {str(err)[:180]}"
 
 
 def hash_pw(password: str) -> str:
+    """يشفّر كلمة المرور بـ SHA-256 مع salt ثابت."""
     return hashlib.sha256(f"esl_kings_salt:{password}".encode("utf-8")).hexdigest()
 
 
 def get_conn() -> sqlite3.Connection:
+    """يفتح اتصال SQLite محلي آمن للخيوط."""
     conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=DELETE;")
     return conn
 
 
+def ensure_default_accounts(cur: sqlite3.Cursor):
+    """يؤكد ويعيد ضبط حسابات المعلمين والطلاب الافتراضية بكلمة المرور 111."""
+    pw = hash_pw(DEFAULT_PASSWORD)
+    for t in DEFAULT_TEACHERS:
+        cur.execute(
+            """
+            INSERT INTO teachers (teacher_name, password_hash)
+            VALUES (?, ?)
+            ON CONFLICT(teacher_name) DO UPDATE SET password_hash = excluded.password_hash
+            """,
+            (t, pw),
+        )
+        for s in ("G9-A", "G9-B", "A-IG", "B-IG"):
+            cur.execute(
+                "INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)",
+                (t, s),
+            )
+    for u, d, t, g, s in DEFAULT_STUDENTS:
+        cur.execute(
+            """
+            INSERT INTO students (username, display_name, password_hash, assigned_teacher, grade_level, section)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+                display_name = excluded.display_name,
+                password_hash = excluded.password_hash,
+                assigned_teacher = excluded.assigned_teacher,
+                grade_level = excluded.grade_level,
+                section = excluded.section
+            """,
+            (u, d, pw, t, g, s),
+        )
+
+
 def init_db():
-    sync_secrets_to_env()
+    """ينشئ الجداول التسعة ويبذر البيانات الأولية."""
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
@@ -80,22 +108,7 @@ def init_db():
         cur.execute("CREATE TABLE IF NOT EXISTS office_hours (id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_name TEXT NOT NULL, slot_date TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, meeting_mode TEXT NOT NULL, is_booked INTEGER DEFAULT 0, booked_by_username TEXT DEFAULT '', booked_by_name TEXT DEFAULT '', topic_title TEXT DEFAULT '', score_total INTEGER DEFAULT 0, weaknesses_text TEXT DEFAULT '', prepared_questions TEXT DEFAULT '', meeting_done INTEGER DEFAULT 0, done_at TEXT DEFAULT '')")
         cur.execute("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_role TEXT NOT NULL, recipient_key TEXT NOT NULL, event_type TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
 
-        pw = hash_pw(DEFAULT_PASSWORD)
-        for t in DEFAULT_TEACHERS:
-            cur.execute("INSERT OR IGNORE INTO teachers (teacher_name, password_hash) VALUES (?, ?)", (t, pw))
-            for s in ("G9-A", "A-IG", "B-IG"):
-                cur.execute("INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)", (t, s))
-
-        for u, d, t, g, s in [
-            ("layla_0510", "Layla Mansour", "Rania_ESL", "Grade 10", "A-IG"),
-            ("omar_0511", "Omar Haddad", "Tariq_ESL", "Grade 10", "B-IG"),
-            ("salma_0510", "Salma Nasser", "Nadia_ESL", "Grade 9", "G9-A"),
-            ("karim_0511", "Karim Zaid", "Rania_ESL", "Grade 9", "G9-B"),
-        ]:
-            cur.execute(
-                "INSERT OR IGNORE INTO students (username, display_name, password_hash, assigned_teacher, grade_level, section) VALUES (?, ?, ?, ?, ?, ?)",
-                (u, d, pw, t, g, s),
-            )
+        ensure_default_accounts(cur)
 
         if cur.execute("SELECT COUNT(*) FROM topics").fetchone()[0] == 0:
             today = datetime.now()
@@ -104,10 +117,10 @@ def init_db():
                 (
                     "Rania_ESL",
                     "Paper 1 (Reading & Writing — 0510/0511)",
-                    "Ex 5 Informal Email",
+                    "Ex 6 Formal/Semi-Formal Article",
                     "Formative",
-                    "Ex 5 Informal Email: Quiet Days & Ideas",
-                    "Write an email (120-160 words) covering all bullet points.",
+                    "Ex 6 Formal/Semi-Formal Article: Heart of Secondary Education",
+                    "Write an article (120-160 words) about the heart of secondary education.",
                     today.strftime("%Y-%m-%d"),
                     (today + timedelta(days=7)).strftime("%Y-%m-%d"),
                 ),
