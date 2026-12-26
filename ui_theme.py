@@ -1,3 +1,8 @@
+# ==============================================================================
+# FILE: ui_theme.py (GITHUB / STREAMLIT CLOUD)
+# ثيمات الألوان وتنسيق الواجهة وشعار ES'L / اسأل
+# ==============================================================================
+
 import streamlit as st
 
 THEMES = {
@@ -9,11 +14,13 @@ THEMES = {
 
 
 def apply_theme(theme_name: str):
+    """يحقن CSS الخاص بالثيم المختار."""
     t = THEMES.get(theme_name, THEMES["Midnight Navy & Gold"])
     st.markdown(f"<style>.stApp,[data-testid='stAppViewContainer'],[data-testid='stHeader']{{background:{t['page_bg']}!important;color:{t['text']}!important}}.stButton>button,.stFormSubmitButton>button,.stDownloadButton>button{{background:{t['primary']}!important;color:#fff!important;border-radius:10px!important}}.esl-hero{{background:{t['banner_grad']};border-radius:18px;padding:1.4rem;text-align:center;margin:0.35rem 0 1.25rem 0;border-bottom:4px solid {t['accent']}}}.esl-hero-title{{color:#fff!important;font-size:2.1rem!important;font-weight:800!important}}.esl-hero-sub{{color:#e2e8f0!important;margin:0}}.esl-card{{background:{t['card_bg']};border:1px solid {t['border']};border-top:4px solid {t['accent']};border-radius:14px;padding:1.2rem;margin-bottom:0.85rem}}.esl-approved{{background:{t['card_bg']};border:1px solid {t['border']};border-left:5px solid {t['accent']};border-radius:12px;padding:1rem 1.2rem;margin-bottom:0.85rem}}.esl-table-box{{overflow-x:auto;border-radius:12px;border:1px solid {t['border']};background:{t['card_bg']}}}table.esl-tbl{{width:100%;border-collapse:collapse;font-size:0.92rem}}table.esl-tbl th{{background:{t['th_bg']};color:#fff!important;padding:0.65rem 0.8rem;text-align:left}}table.esl-tbl td{{padding:0.6rem 0.8rem;border-bottom:1px solid {t['border']};color:{t['text']}!important}}.pill{{display:inline-block;padding:0.16rem 0.55rem;border-radius:999px;font-size:0.78rem;font-weight:700}}.pill-open{{background:{t['open_bg']};color:{t['open_fg']}}}.pill-book{{background:{t['book_bg']};color:{t['book_fg']}}}.pill-done{{background:{t['done_bg']};color:{t['done_fg']}}}.esl-footer{{text-align:center;margin-top:2rem;padding:1rem 0;border-top:1px solid {t['border']};color:{t['muted']}!important;font-weight:700}}</style>", unsafe_allow_html=True)
 
 
 def render_header(on_home_callback=None):
+    """يعرض شريط الثيمات، زر الرئيسية، وشعار ES'L / اسأل."""
     names = list(THEMES.keys())
     cur = st.session_state.get("theme", names[0])
     c_l, _, c_r = st.columns([2.5, 3.3, 2.2])
@@ -26,9 +33,10 @@ def render_header(on_home_callback=None):
                 on_home_callback()
     t = THEMES[st.session_state.theme]
     apply_theme(st.session_state.theme)
-    svg = f'<svg width="78" height="80" viewBox="0 0 84 86" fill="none" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="display:block;margin:0 auto 4px auto;"><path d="M28 15L34 7L42 13L50 7L56 15H28Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="2"/><path d="M14 20H70V44C70 61 42 77 42 77C42 77 14 61 14 44V20Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="3"/><text x="42" y="48" text-anchor="middle" fill="{t["shield_text"]}" font-weight="800" font-size="15">R &amp; S</text></svg>'
+    svg = f'<svg width="78" height="80" viewBox="0 0 84 86" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto 4px auto;"><path d="M28 15L34 7L42 13L50 7L56 15H28Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="2"/><path d="M14 20H70V44C70 61 42 77 42 77C42 77 14 61 14 44V20Z" fill="{t["shield_fill"]}" stroke="{t["shield_stroke"]}" stroke-width="3"/><text x="42" y="48" text-anchor="middle" fill="{t["shield_text"]}" font-weight="800" font-size="15">R &amp; S</text></svg>'
     st.markdown(f'<div class="esl-hero">{svg}<div class="esl-hero-title">ES\'L / اسأل</div><p class="esl-hero-sub">Web application co-pilot assistant for IGCSE ESL assessment • Paper 1 (0510/0511)</p></div>', unsafe_allow_html=True)
 
 
 def render_footer():
+    """يعرض تذييل الصفحة."""
     st.markdown('<div class="esl-footer">Rania and Saed • ES\'L / اسأل</div>', unsafe_allow_html=True)
