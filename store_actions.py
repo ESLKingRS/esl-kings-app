@@ -1,3 +1,8 @@
+# ==============================================================================
+# FILE: store_actions.py (GITHUB / STREAMLIT CLOUD)
+# منطق الأعمال، تسجيل الدخول الآمن، الكويز، الساعات المكتبية، وتصدير التقارير
+# ==============================================================================
+
 import os
 import re
 import json
@@ -19,38 +24,42 @@ SKILL_GROUPS = {
 
 
 def get_teacher_sections(teacher_name: str) -> list[str]:
+    """يرجع الشُعب المسندة للمعلم."""
     conn = get_conn()
     rows = conn.execute(
         "SELECT section_code FROM teacher_sections WHERE lower(trim(teacher_name))=lower(trim(?)) ORDER BY id ASC",
-        (teacher_name.strip(),),
+        ((teacher_name or "").strip(),),
     ).fetchall()
     conn.close()
     valid = [r[0] for r in rows if r[0] in ALL_SECTIONS]
-    return valid if valid else ["G9-A", "A-IG", "B-IG"]
+    return valid if valid else ["G9-A", "G9-B", "A-IG", "B-IG"]
 
 
 def set_teacher_sections(teacher_name: str, sections: list[str]) -> tuple[bool, str]:
+    """يحفظ الشُعب المختارة للمعلم."""
     chosen = [s.strip() for s in (sections or []) if s.strip() in ALL_SECTIONS]
     if not chosen:
         return False, "Select at least one Grade 9 or Grade 10 section."
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
-        cur.execute("DELETE FROM teacher_sections WHERE lower(trim(teacher_name))=lower(trim(?))", (teacher_name.strip(),))
+        cur.execute("DELETE FROM teacher_sections WHERE lower(trim(teacher_name))=lower(trim(?))", ((teacher_name or "").strip(),))
         for s in chosen:
-            cur.execute("INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)", (teacher_name.strip(), s))
+            cur.execute("INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)", ((teacher_name or "").strip(), s))
         conn.commit()
         conn.close()
     return True, f"Saved sections: {', '.join(chosen)}"
 
 
 def build_focus_topic_title(skill_focus: str, focus_detail: str) -> str:
-    focus = (skill_focus or "Ex 5 Informal Email").strip()
+    """يبني عنوان الموضوع التعليمي."""
+    focus = (skill_focus or "Ex 6 Formal/Semi-Formal Article").strip()
     detail = (focus_detail or "").strip()
     return f"{focus} — Guided Task" if not detail else (detail if focus.lower() in detail.lower() else f"{focus}: {detail}")
 
 
 def create_notification(role: str, key: str, ev: str, msg: str):
+    """يضيف إشعاراً جديداً لطالب أو معلم."""
     with DB_LOCK:
         conn = get_conn()
         conn.execute(
@@ -62,6 +71,7 @@ def create_notification(role: str, key: str, ev: str, msg: str):
 
 
 def get_notifications(role: str, key: str, limit: int = 20):
+    """يجلب آخر الإشعارات."""
     conn = get_conn()
     rows = conn.execute(
         "SELECT id, event_type, message, is_read, created_at FROM notifications WHERE lower(recipient_role)=lower(?) AND lower(trim(recipient_key))=lower(trim(?)) ORDER BY id DESC LIMIT ?",
@@ -72,6 +82,7 @@ def get_notifications(role: str, key: str, limit: int = 20):
 
 
 def mark_notification_read(notif_id: int):
+    """يعلّم إشعاراً واحداً كمقروء."""
     with DB_LOCK:
         conn = get_conn()
         conn.execute("UPDATE notifications SET is_read=1 WHERE id=?", (int(notif_id),))
@@ -80,6 +91,7 @@ def mark_notification_read(notif_id: int):
 
 
 def mark_all_notifications_read(role: str, key: str):
+    """يعلّم جميع إشعارات المستخدم كمقروءة."""
     with DB_LOCK:
         conn = get_conn()
         conn.execute(
@@ -91,9 +103,10 @@ def mark_all_notifications_read(role: str, key: str):
 
 
 def get_assigned_students_only(teacher_name: str, section_filter: str = "All"):
+    """يرجع طلاب المعلم فقط مع فلتر اختياري للشُعبة."""
     conn = get_conn()
     sql = "SELECT username, display_name, assigned_teacher, grade_level, section FROM students WHERE lower(trim(assigned_teacher))=lower(trim(?))"
-    params = [teacher_name.strip()]
+    params = [(teacher_name or "").strip()]
     if section_filter and section_filter != "All":
         sql += " AND upper(trim(section))=upper(trim(?))"
         params.append(section_filter.strip())
@@ -103,6 +116,7 @@ def get_assigned_students_only(teacher_name: str, section_filter: str = "All"):
 
 
 def provision_student_by_teacher(teacher_name: str, username: str, display_name: str, password: str, section: str = "G9-A", grade_level: str = "Grade 9"):
+    """ينشئ حساب طالب جديد."""
     u, d, pw, sec = (username or "").strip(), (display_name or "").strip(), (password or "").strip(), (section or "G9-A").strip()
     if len(u) < 3 or not d or not pw or sec not in ALL_SECTIONS:
         return False, "Enter valid student details and section."
@@ -125,6 +139,7 @@ def provision_student_by_teacher(teacher_name: str, username: str, display_name:
 
 
 def update_student_section_by_teacher(teacher_name: str, username: str, new_section: str, new_grade: str = "Grade 10"):
+    """يحدّث صف وشُعبة الطالب."""
     if new_section not in ALL_SECTIONS:
         return False, "Invalid section."
     with DB_LOCK:
@@ -141,18 +156,20 @@ def update_student_section_by_teacher(teacher_name: str, username: str, new_sect
 
 
 def sign_in_student(username: str, password: str):
+    """يتحقق من بيانات دخول الطالب."""
     conn = get_conn()
     row = conn.execute(
         "SELECT username, display_name, password_hash, assigned_teacher, grade_level, section FROM students WHERE lower(trim(username))=lower(trim(?))",
-        (username.strip(),),
+        ((username or "").strip(),),
     ).fetchone()
     conn.close()
-    if not row or hash_pw(password) != row[2]:
+    if not row or hash_pw((password or "").strip()) != row[2]:
         return None, "Incorrect username or password."
     return {"username": row[0], "display_name": row[1], "assigned_teacher": row[3], "grade_level": row[4], "section": row[5]}, None
 
 
 def change_student_password(username: str, old_pw: str, new_pw: str, confirm_pw: str) -> tuple[bool, str]:
+    """يغيّر كلمة مرور الطالب."""
     if len((new_pw or "").strip()) < 4 or new_pw != confirm_pw:
         return False, "Passwords must match (min 4 chars)."
     with DB_LOCK:
@@ -169,17 +186,18 @@ def change_student_password(username: str, old_pw: str, new_pw: str, confirm_pw:
 
 
 def register_teacher(teacher_name: str, password: str, confirm_password: str):
+    """ينشئ حساب معلم جديد."""
     t = (teacher_name or "").strip()
     if len(t) < 2 or len((password or "").strip()) < 4 or password != confirm_password:
         return False, "Enter teacher name and matching passwords (min 4 chars)."
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
-        if cur.execute("SELECT 1 FROM teachers WHERE teacher_name=?", (t,)).fetchone():
+        if cur.execute("SELECT 1 FROM teachers WHERE lower(trim(teacher_name))=lower(trim(?))", (t,)).fetchone():
             conn.close()
             return False, f"Teacher {t} already exists."
         cur.execute("INSERT INTO teachers (teacher_name, password_hash) VALUES (?, ?)", (t, hash_pw(password.strip())))
-        for s in ("G9-A", "A-IG", "B-IG"):
+        for s in ("G9-A", "G9-B", "A-IG", "B-IG"):
             cur.execute("INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)", (t, s))
         conn.commit()
         conn.close()
@@ -187,31 +205,37 @@ def register_teacher(teacher_name: str, password: str, confirm_password: str):
 
 
 def sign_in_teacher(teacher_name: str, password: str):
+    """يتحقق من دخول المعلم مع تجاهل الأحرف الكبيرة/الصغيرة والمسافات الزائدة."""
     conn = get_conn()
-    row = conn.execute("SELECT password_hash FROM teachers WHERE teacher_name=?", (teacher_name.strip(),)).fetchone()
+    row = conn.execute(
+        "SELECT password_hash FROM teachers WHERE lower(trim(teacher_name))=lower(trim(?))",
+        ((teacher_name or "").strip(),),
+    ).fetchone()
     conn.close()
-    if not row or hash_pw(password) != row[0]:
+    if not row or hash_pw((password or "").strip()) != row[0]:
         return False, "Incorrect teacher name or password."
     return True, None
 
 
 def change_teacher_password(teacher_name: str, old_pw: str, new_pw: str, confirm_pw: str) -> tuple[bool, str]:
+    """يغيّر كلمة مرور المعلم."""
     if len((new_pw or "").strip()) < 4 or new_pw != confirm_pw:
         return False, "Passwords must match (min 4 chars)."
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
-        row = cur.execute("SELECT password_hash FROM teachers WHERE teacher_name=?", (teacher_name.strip(),)).fetchone()
+        row = cur.execute("SELECT password_hash FROM teachers WHERE lower(trim(teacher_name))=lower(trim(?))", (teacher_name.strip(),)).fetchone()
         if not row or hash_pw(old_pw) != row[0]:
             conn.close()
             return False, "Current password is incorrect."
-        cur.execute("UPDATE teachers SET password_hash=? WHERE teacher_name=?", (hash_pw(new_pw.strip()), teacher_name.strip()))
+        cur.execute("UPDATE teachers SET password_hash=? WHERE lower(trim(teacher_name))=lower(trim(?))", (hash_pw(new_pw.strip()), teacher_name.strip()))
         conn.commit()
         conn.close()
     return True, "Teacher password updated!"
 
 
 def create_weekly_topic(teacher_name: str, paper: str, skill_focus: str, assessment_mode: str, focus_detail: str, prompt_text: str, weeks: int = 1):
+    """ينشئ موضوعاً بوضع Formative أو Summative."""
     mode = assessment_mode if assessment_mode in ("Formative", "Summative") else "Formative"
     title = build_focus_topic_title(skill_focus, focus_detail)
     days = max(1, int(weeks)) * 7
@@ -227,16 +251,18 @@ def create_weekly_topic(teacher_name: str, paper: str, skill_focus: str, assessm
 
 
 def list_topics_for_teacher(teacher_name: str):
+    """يرجع مواضيع المعلم."""
     conn = get_conn()
     rows = conn.execute(
-        "SELECT id, paper, skill_focus, assessment_mode, title, prompt_text, duration_days, start_date, due_date FROM topics WHERE teacher_name=? ORDER BY id DESC",
-        (teacher_name.strip(),),
+        "SELECT id, paper, skill_focus, assessment_mode, title, prompt_text, duration_days, start_date, due_date FROM topics WHERE lower(trim(teacher_name))=lower(trim(?)) ORDER BY id DESC",
+        ((teacher_name or "").strip(),),
     ).fetchall()
     conn.close()
     return rows
 
 
 def compute_attempt_weighting(scores: list[int]) -> dict:
+    """يحسب الوزن (50/25/25 أو 80/10/10 عند قفزة >= 5)."""
     if not scores:
         return {"weighted_score": 0.0}
     a1 = scores[0]
@@ -248,10 +274,11 @@ def compute_attempt_weighting(scores: list[int]) -> dict:
 
 
 def get_attempt_stats(username: str, topic_id: int) -> dict:
+    """يحسب إحصاءات محاولات الطالب وتوزيع أسئلة الكويز."""
     conn = get_conn()
     rows = conn.execute(
         "SELECT attempt_number, content_score, language_score, score_total, weaknesses_text, socratic_questions FROM logs WHERE lower(trim(username))=lower(trim(?)) AND topic_id=? ORDER BY attempt_number ASC",
-        (username.strip(), int(topic_id)),
+        ((username or "").strip(), int(topic_id)),
     ).fetchall()
     conn.close()
     scores = [int(r[3] or 0) for r in rows]
@@ -278,12 +305,13 @@ def get_attempt_stats(username: str, topic_id: int) -> dict:
 
 
 def parse_marks_and_weaknesses(text: str, draft_words: int = 120, omitted_bullets: int = 0) -> tuple[int, int, int, list[str]]:
+    """يستخرج درجات Content/Language ويطبق حدود CAIE الرسمية."""
     low = (text or "").lower()
     mc = re.search(r"content[^0-9]*(\d+)\s*/\s*6", low)
     ml = re.search(r"language[^0-9]*(\d+)\s*/\s*9", low)
     c_mark = max(0, min(6, int(mc.group(1)))) if mc else 3
     l_mark = max(0, min(9, int(ml.group(1)))) if ml else 5
-    if draft_words < 85 or omitted_bullets >= 1:
+    if draft_words < 85 or omitted_bullets in (1, 2):
         c_mark = min(c_mark, 2)
     total = max(0, min(15, c_mark + l_mark))
     weaknesses = [k for k, kws in SKILL_GROUPS.items() if any(w in low for w in kws)] or ["Grammar & Sentence Structure"]
@@ -291,6 +319,7 @@ def parse_marks_and_weaknesses(text: str, draft_words: int = 120, omitted_bullet
 
 
 def save_attempt_log(username, display_name, teacher, topic_id, topic_title, attempt_number, paper, skill, draft, diagnostic_note, socratic_questions, summary_note, omitted_bullets: int = 0):
+    """يحفظ المحاولة بانتظار اعتماد المعلم ويرسل إشعاراً."""
     c_mark, l_mark, score, weaknesses = parse_marks_and_weaknesses(
         f"{diagnostic_note}\n{summary_note}",
         draft_words=len((draft or "").split()),
@@ -309,19 +338,21 @@ def save_attempt_log(username, display_name, teacher, topic_id, topic_title, att
 
 
 def get_student_logs(username: str):
+    """يجلب سجلات الطالب."""
     conn = get_conn()
     rows = conn.execute(
         "SELECT id, teacher, topic_id, topic_title, attempt_number, paper, skill, draft, diagnostic_note, socratic_questions, summary_note, score_total, weaknesses_text, approved, created_at FROM logs WHERE lower(trim(username))=lower(trim(?)) ORDER BY id DESC",
-        (username.strip(),),
+        ((username or "").strip(),),
     ).fetchall()
     conn.close()
     return rows
 
 
 def get_teacher_logs(teacher_name: str, student_filter: str = "All"):
+    """يجلب سجلات المعلم مع فلتر الطالب."""
     conn = get_conn()
     sql = "SELECT id, username, display_name, teacher, topic_id, topic_title, attempt_number, paper, skill, draft, diagnostic_note, socratic_questions, summary_note, score_total, weaknesses_text, approved, created_at FROM logs WHERE lower(trim(teacher))=lower(trim(?))"
-    params = [teacher_name.strip()]
+    params = [(teacher_name or "").strip()]
     if student_filter and student_filter != "All":
         sql += " AND lower(trim(username))=lower(trim(?))"
         params.append(student_filter.strip())
@@ -331,6 +362,7 @@ def get_teacher_logs(teacher_name: str, student_filter: str = "All"):
 
 
 def approve_log(log_id: int, teacher_name: str):
+    """يعتمد محاولة الطالب ويُشعره."""
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
@@ -347,6 +379,7 @@ def approve_log(log_id: int, teacher_name: str):
 
 
 def save_auto_mcq_quiz(username: str, topic_id: int, questions: list[dict], quiz_mode: str = "Standard"):
+    """يحفظ الكويز المخصص للطالب والموضوع."""
     if not questions:
         return
     with DB_LOCK:
@@ -360,6 +393,7 @@ def save_auto_mcq_quiz(username: str, topic_id: int, questions: list[dict], quiz
 
 
 def start_mcq_timer_if_needed(username: str, topic_id: int) -> int:
+    """يبدأ مؤقت 240 ثانية ويُرجع الثواني المتبقية."""
     now = datetime.now()
     with DB_LOCK:
         conn = get_conn()
@@ -385,6 +419,7 @@ def start_mcq_timer_if_needed(username: str, topic_id: int) -> int:
 
 
 def get_mcq_quiz(username: str, topic_id: int):
+    """يسترجع الكويز الخاص بالطالب."""
     conn = get_conn()
     row = conn.execute(
         "SELECT id, quiz_mode, questions_json, answers_json, total_questions, correct_count, started_at, completed_at FROM mcq_quizzes WHERE lower(trim(username))=lower(trim(?)) AND topic_id=?",
@@ -406,6 +441,7 @@ def get_mcq_quiz(username: str, topic_id: int):
 
 
 def submit_mcq_answers(username: str, topic_id: int, selected_answers: dict[int, str], timed_out: bool = False) -> tuple[int, int]:
+    """يصحح الكويز ويحفظ النتيجة."""
     quiz = get_mcq_quiz(username, topic_id)
     if not quiz or quiz["correct"] >= 0:
         return (quiz["correct"], quiz["total"]) if quiz else (0, 0)
@@ -429,6 +465,7 @@ def submit_mcq_answers(username: str, topic_id: int, selected_answers: dict[int,
 
 
 def get_submitted_mcq_submissions(teacher_name: str, student_filter: str = "All", case_filter: str = "All") -> list[dict]:
+    """يرجع الكويزات المكتملة للمعلم مع الفلاتر."""
     conn = get_conn()
     sql = "SELECT q.username, s.display_name, s.section, t.title, q.quiz_mode, q.questions_json, q.answers_json, q.correct_count, q.total_questions, q.completed_at FROM mcq_quizzes q JOIN students s ON lower(trim(q.username))=lower(trim(s.username)) JOIN topics t ON q.topic_id=t.id WHERE lower(trim(s.assigned_teacher))=lower(trim(?)) AND q.correct_count>=0"
     params = [teacher_name.strip()]
@@ -458,6 +495,7 @@ def get_submitted_mcq_submissions(teacher_name: str, student_filter: str = "All"
 
 
 def export_mcq_word_doc(teacher_name: str, student_filter: str = "All", case_filter: str = "All", filename: str = "esl_kings_mcq_review.docx") -> str:
+    """يصدّر ملف Word لمراجعة الكويز."""
     out_path = os.path.join(REPORTS_FOLDER, filename)
     subs = get_submitted_mcq_submissions(teacher_name, student_filter, case_filter)
     doc = Document()
@@ -486,6 +524,7 @@ def export_mcq_word_doc(teacher_name: str, student_filter: str = "All", case_fil
 
 
 def save_indoor_worksheet_grade(username: str, topic_id: int, teacher_name: str, indoor_score: int, note: str = ""):
+    """يحفظ درجة ورقة العمل الصفية."""
     with DB_LOCK:
         conn = get_conn()
         conn.execute(
@@ -497,6 +536,7 @@ def save_indoor_worksheet_grade(username: str, topic_id: int, teacher_name: str,
 
 
 def get_indoor_worksheet_grade(username: str, topic_id: int):
+    """يجلب درجة ورقة العمل الصفية."""
     conn = get_conn()
     row = conn.execute(
         "SELECT indoor_score, teacher_note, graded_at FROM indoor_worksheets WHERE lower(trim(username))=lower(trim(?)) AND topic_id=?",
@@ -507,6 +547,7 @@ def get_indoor_worksheet_grade(username: str, topic_id: int):
 
 
 def _norm_hhmm(t_str: str) -> str:
+    """ينسق الوقت بصيغة HH:MM."""
     parts = (t_str or "").strip().split(":")
     if len(parts) != 2:
         return ""
@@ -518,6 +559,7 @@ def _norm_hhmm(t_str: str) -> str:
 
 
 def cleanup_office_slots():
+    """يحذف المواعيد غير المحجوزة المنتهية."""
     now = datetime.now()
     today_s, now_s = now.strftime("%Y-%m-%d"), now.strftime("%H:%M")
     with DB_LOCK:
@@ -542,6 +584,7 @@ def cleanup_office_slots():
 
 
 def add_office_slot(teacher_name: str, slot_date: str, start_time: str, end_time: str, mode: str):
+    """يضيف موعد ساعة مكتبية ضمن 07:30-15:00."""
     st_n, en_n = _norm_hhmm(start_time), _norm_hhmm(end_time)
     if slot_date < datetime.now().strftime("%Y-%m-%d") or not st_n or not en_n or st_n >= en_n or st_n < SCHOOL_START or en_n > SCHOOL_END:
         return False, "Use today/future date and time between 07:30 and 15:00."
@@ -557,6 +600,7 @@ def add_office_slot(teacher_name: str, slot_date: str, start_time: str, end_time
 
 
 def get_open_slots(teacher_name: str):
+    """يرجع المواعيد المتاحة."""
     cleanup_office_slots()
     conn = get_conn()
     rows = conn.execute(
@@ -568,6 +612,7 @@ def get_open_slots(teacher_name: str):
 
 
 def book_slot(slot_id: int, teacher_name: str, username: str, display_name: str, topic_title: str, score_total: int, weaknesses: str, questions: str):
+    """يحجز موعداً للطالب."""
     if len((questions or "").strip()) < 6:
         return False, "Write a question (min 6 chars)."
     with DB_LOCK:
@@ -586,6 +631,7 @@ def book_slot(slot_id: int, teacher_name: str, username: str, display_name: str,
 
 
 def get_teacher_meetings(teacher_name: str):
+    """يرجع كل مواعيد المعلم."""
     cleanup_office_slots()
     conn = get_conn()
     rows = conn.execute(
@@ -597,6 +643,7 @@ def get_teacher_meetings(teacher_name: str):
 
 
 def flag_meeting_done(slot_id: int, teacher_name: str) -> tuple[bool, str]:
+    """يعلّم الموعد كمكتمل."""
     with DB_LOCK:
         conn = get_conn()
         conn.execute(
@@ -609,11 +656,13 @@ def flag_meeting_done(slot_id: int, teacher_name: str) -> tuple[bool, str]:
 
 
 def _safe_sheet_name(prefix: str, username: str) -> str:
+    """ينظف اسم شيت الطالب ليتوافق مع حد 31 حرفاً في Excel."""
     cleaned = re.sub(r'[\\/*?:\[\]]', '_', (username or "student").strip())
     return f"{prefix}{cleaned}"[:31]
 
 
 def _style_header(ws):
+    """ينسق صف العناوين في شيتات Excel."""
     fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
     font = Font(bold=True, color="FFFFFF")
     for cell in ws[1]:
@@ -623,6 +672,7 @@ def _style_header(ws):
 
 
 def get_teacher_roster_rows(teacher_name: str, section_filter: str = "All") -> list[dict]:
+    """يجهز صفوف المتابعة مع Mode وQuiz وWorksheet."""
     conn = get_conn()
     students = get_assigned_students_only(teacher_name, section_filter)
     topics = list_topics_for_teacher(teacher_name)
@@ -680,6 +730,7 @@ def get_teacher_roster_rows(teacher_name: str, section_filter: str = "All") -> l
 
 
 def export_excel_report(teacher_name: str, section_filter: str = "All", filename: str = "esl_kings_report.xlsx") -> str:
+    """يصدّر ملف الإكسل ذو الـ 5 شيتات."""
     out_path = os.path.join(REPORTS_FOLDER, filename)
     wb = openpyxl.Workbook()
     roster_rows = get_teacher_roster_rows(teacher_name, section_filter)
