@@ -272,7 +272,15 @@ def mark_all_notifications_read(role: str, key_id: str):
         conn.close()
 
 
-def create_weekly_topic(teacher_name: str, paper: str, skill_focus: str, assessment_mode: str, detail: str, prompt_text: str, weeks: int = 1):
+def create_weekly_topic(
+    teacher_name: str,
+    paper: str,
+    skill_focus: str,
+    assessment_mode: str,
+    detail: str,
+    prompt_text: str,
+    weeks: int = 1,
+):
     title = build_focus_topic_title(skill_focus, detail)
     today = datetime.now().strftime("%Y-%m-%d")
     due = (datetime.now() + timedelta(days=int(weeks) * 7)).strftime("%Y-%m-%d")
@@ -325,7 +333,21 @@ def get_attempt_stats(username: str, topic_id: int) -> dict:
     }
 
 
-def save_attempt_log(username: str, display_name: str, teacher: str, topic_id: int, topic_title: str, attempt_number: int, paper: str, skill: str, draft: str, diagnostic_note: str, socratic_questions: str, summary_note: str, omitted_bullets: int = 0):
+def save_attempt_log(
+    username: str,
+    display_name: str,
+    teacher: str,
+    topic_id: int,
+    topic_title: str,
+    attempt_number: int,
+    paper: str,
+    skill: str,
+    draft: str,
+    diagnostic_note: str,
+    socratic_questions: str,
+    summary_note: str,
+    omitted_bullets: int = 0,
+):
     wc = len((draft or "").split())
     content_cap = 2 if (wc < 85 or ("Ex 5" in skill and omitted_bullets >= 1)) else 6
     content_score = min(content_cap, 4 if wc >= 40 else 2)
