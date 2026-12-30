@@ -5,6 +5,12 @@ import time
 from google import genai
 from db_and_errors import friendly_error
 
+PREFERRED_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-helium",
+]
+
 CAIE_PAPER1_RUBRIC = """
 SYSTEM ROLE & PERSONA:
 You are an official Senior Cambridge IGCSE ESL Examiner for Paper 1 Reading & Writing (Syllabus 0510/0511, 60 Marks, 2 Hours).
@@ -46,26 +52,37 @@ def _extract_json_array(raw: str) -> str:
     return m.group(0) if m else txt
 
 
+def _generate_with_fallback(client: genai.Client, prompt: str, action: str):
+    last_err = None
+    for model_name in PREFERRED_MODELS:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(model=model_name, contents=prompt)
+                out = (resp.text or "").strip()
+                if out:
+                    return out, model_name
+                last_err = RuntimeError("Empty response.")
+            except Exception as e:
+                last_err = e
+                low = str(e).lower()
+                if "not found" in low or "404" in low or "unsupported" in low:
+                    break
+                if ("429" in low or "503" in low or "quota" in low or "overloaded" in low) and attempt == 0:
+                    time.sleep(3)
+                    continue
+                break
+    raise RuntimeError(friendly_error(last_err or RuntimeError("Model fallback failed"), action))
+
+
 def _ask_gemini(agent_title: str, prompt: str, action: str) -> tuple[str, float]:
     t0 = time.perf_counter()
     api_key = _get_gemini_api_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing.")
     client = genai.Client(api_key=api_key)
-    for attempt in range(3):
-        try:
-            resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
-            out = (resp.text or "").strip()
-            if not out:
-                raise RuntimeError("Empty response.")
-            secs = round(time.perf_counter() - t0, 2)
-            return f"[{agent_title} | {secs:.1f}s]\n\n{out}", secs
-        except Exception as e:
-            low = str(e).lower()
-            if ("429" in low or "503" in low or "quota" in low or "overloaded" in low) and attempt < 2:
-                time.sleep(4 * (attempt + 1))
-                continue
-            raise RuntimeError(friendly_error(e, action))
+    out, model_used = _generate_with_fallback(client, prompt, action)
+    secs = round(time.perf_counter() - t0, 2)
+    return f"[{agent_title} | {model_used} | {secs:.1f}s]\n\n{out}", secs
 
 
 def run_examiner(paper: str, skill_focus: str, topic_title: str, draft: str, omitted_bullets: int = 0) -> tuple[str, float]:
@@ -124,12 +141,11 @@ def generate_tailored_mcqs(username: str, topic_title: str, skill_focus: str, at
         return _fallback_mcqs(topic_title, skill_focus)
     prompt = f"{CAIE_PAPER1_RUBRIC}\nCreate 15 MCQs for @{username} on '{topic_title}' ({skill_focus}), level={student_level}, weaknesses={all_weaknesses or 'General'}. Split: {content_q_count} Content, {language_q_count} Language. Return ONLY JSON array: [{{pillar,difficulty,question,options:{{A,B,C,D}},answer,explanation}}]."
     client = genai.Client(api_key=api_key)
-    for _ in range(2):
-        try:
-            resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
-            data = json.loads(_extract_json_array(resp.text or ""))
-            if isinstance(data, list) and len(data) >= 5:
-                return (data + _fallback_mcqs(topic_title, skill_focus))[:15]
-        except Exception:
-            time.sleep(2)
+    try:
+        raw, _ = _generate_with_fallback(client, prompt, "generating MCQs")
+        data = json.loads(_extract_json_array(raw))
+        if isinstance(data, list) and len(data) >= 5:
+            return (data + _fallback_mcqs(topic_title, skill_focus))[:15]
+    except Exception:
+        pass
     return _fallback_mcqs(topic_title, skill_focus)
