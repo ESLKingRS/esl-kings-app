@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from db_and_errors import ALL_SECTIONS, EVIDENCE_FOLDER, friendly_error, init_db
+from db_and_errors import ALL_SECTIONS, DEFAULT_STUDENTS, DEFAULT_TEACHERS, EVIDENCE_FOLDER, friendly_error, init_db
 from ui_theme import render_header, render_footer
 from help_guide import render_help_guide
 from store_actions import (
@@ -194,24 +194,71 @@ def _quiz_section(username, topic_id, title, skill, att_num, case_label, cq, lq,
 
 
 def _roadmap_page():
-    st.markdown("<div class='esl-card'><h2>Hello Judges, kindly follow the instructions to use ES'L</h2><p>In testing this app you will use default accounts for teacher and students, but of course you can add new students, sections, topics, and office-hour slots freely.</p></div>", unsafe_allow_html=True)
-    st.info("**Default Teacher Account:** `Rania_ESL`  |  **Default Password:** `111`  |  **Default Student:** `karim_0511` / `111`")
+    st.markdown("<div class='esl-card'><h2>Hello Judges, kindly follow the instructions to use ES'L / اسأل</h2><p>In testing this app you will use default accounts for teachers and students (password: <code>111</code>), but of course you can add new students, sections, topics, and office-hour slots freely.</p></div>", unsafe_allow_html=True)
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Default Teachers (5 Accounts — Password: `111`)**")
+        st.table(pd.DataFrame([{"Username": t} for t in DEFAULT_TEACHERS]))
+    with c2:
+        st.markdown("**Default Students (5 Accounts — Password: `111`)**")
+        st.table(pd.DataFrame([{"Username": s[0], "Name": s[1], "Teacher": s[2], "Section": s[4]} for s in DEFAULT_STUDENTS]))
+
+    st.subheader("Part 1 — Teacher Walkthrough")
+    st.info("**Default Teacher Account:** `Rania_ESL`  |  **Default Password:** `111`")
+    st.markdown(
+        """
+1. Return to the **Home Page** (top-right button) and click **Teacher Portal**, then sign in using `Rania_ESL` / `111`.
+2. Select **`Ex 6 Formal/Semi-Formal Article`** under **Defined Focus**.
+3. Enter **`write article (heart of secondary education)`** in **Prompt Instructions**, then click **Save Topic**.
+4. Add an office-hour slot during school hours (`07:30–15:00`, today or future date).
+5. **Note:** After the student submits, return to `Rania_ESL` to **approve the coaching log**, enter/save **hardcopy classwork worksheet marks (`/15`)**, and download the **Excel report** for statistics, adaptive teaching, and differentiation.
+        """
+    )
+
+    st.markdown(
+        """<div class='esl-card'><strong>About the MCQ Quiz & Excel Report (When, How, and Why)</strong><br/>
+        <strong>When:</strong> The 15-question tailored MCQ quiz unlocks after a high-scoring first attempt (&ge; 13/15), after Attempt 2, or after Attempt 3 when reinforcement is needed; Excel is available anytime.<br/>
+        <strong>How:</strong> Students answer all 15 questions under a 4-minute timer; teachers export the Excel workbook with formulas, jumps, averages, and <code>Stu_&lt;username&gt;</code> tabs.<br/>
+        <strong>Why:</strong> Bridges online drafts with in-class worksheets, highlights gaps quickly, and supports differentiated instruction.</div>""",
+        unsafe_allow_html=True,
+    )
+
+    st.divider()
+    st.subheader("Part 2 — Student Instructions")
+    st.info("**Default Student Account (assigned to `Rania_ESL`, not Layla):** `karim_0511`  |  **Default Password:** `111`  |  Grade 9 — `G9-B`")
+    st.markdown(
+        """
+6. **Sign out** from the teacher account, click **Home Page**, open **Student Portal**, and sign in as `karim_0511` / `111`.
+7. Copy the sample article below (intentionally written with grammar, agreement, tense, and register issues so it scores **&le; 10/15**) and paste it into **Write Your Paper 1 Answer**, then click **Submit Attempt**:
+        """
+    )
     st.code(SAMPLE_JURY_ARTICLE, language=None)
+    st.markdown(
+        """
+8. **Attempts & MCQs:** Up to **3 attempts** per topic encourage revision through Socratic hints (`50/25/25`, or `80/10/10` on jumps &ge; 5), paired with tailored 15-Q MCQs.
+9. Return to **`Rania_ESL` / `111`**, click **Approve Log**, and download the **Excel report** (and **MCQ Word Review** once the quiz case is met).
+10. Return to **`karim_0511` / `111`** to review **Approved Coaching Logs** and **Socratic guiding questions** for exam readiness.
+        """
+    )
+
+    st.warning("**Note for the Jury:** You are performing both the Teacher and Student steps above solely because you are evaluating ES'L / اسأل as a **jury member / judge**.")
     if st.button("Back to Home Page", key="roadmap_back_home", use_container_width=True):
         _set_role(None)
 
 
 def _evidence_page():
-    st.markdown("<div class='esl-card'><h2>ES'L / اسأل — Live Evidence Showcase</h2><p>Visual proof of the evaluation progress bar, multi-agent workflow, tailored MCQ quiz, and 6-sheet Excel analytics report.</p></div>", unsafe_allow_html=True)
+    st.markdown("<div class='esl-card'><h2>ES'L / اسأل — Live Evidence Showcase</h2><p>Visual proof of the evaluation progress bar, multi-agent workflow, coaching log, tailored MCQ quiz, and Excel analytics report.</p></div>", unsafe_allow_html=True)
 
     ev_dirs = [EVIDENCE_FOLDER, "./evidence", "."]
     ev_map = {
-        "Log Sample": ["log_sample.png", "log.png"],
         "Progress Bar": ["progress_bar.png", "progress.png"],
         "Agents Working": ["agents_working.png", "agents.png"],
+        "Log Sample": ["log_sample.png", "log.png"],
         "MCQ Sample": ["mcq_sample.png", "mcq.png"],
         "Excel Sample": ["excel_sample.png", "excel.png"],
     }
+    found_any = False
     for label, candidates in ev_map.items():
         for d in ev_dirs:
             for fn in candidates:
@@ -219,16 +266,37 @@ def _evidence_page():
                 if os.path.exists(fp):
                     st.subheader(label)
                     st.image(fp, use_container_width=True)
+                    found_any = True
                     break
             else:
                 continue
             break
 
+    st.subheader("1. Progress Bar & Active Agents Workflow")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Agent 1: Examiner", "10% → 35%", "CAIE /15 Rubric")
+    c2.metric("Agent 2: Linguistics", "35% → 65%", "Error Detection")
+    c3.metric("Agent 3: Socratic", "65% → 88%", "3 Guiding Hints")
+    c4.metric("Agent 4: Summary", "88% → 100%", "Pending Approval")
+    st.progress(100, text="100% — Submitted for Teacher Approval (4-Role Pipeline Complete)")
+
+    st.subheader("2. Sample Tailored 15-Question MCQ Item")
+    st.markdown(
+        """<div class='esl-approved'><strong>Q1 (Language — Subject-Verb Agreement):</strong> In <em>"Secondary school is very important because it teach them many stuff"</em>, which revision fits Cambridge IGCSE ESL (0510/0511)?<br/>
+        • A) <code>it teaches them many things</code> &nbsp;• B) <code>it teaching them stuff</code> &nbsp;• C) <code>it teach many stuff</code> &nbsp;• D) <code>it are teaching stuff</code><br/>
+        <strong>Answer Key:</strong> A &nbsp;|&nbsp; <strong>Explanation:</strong> Singular <em>it</em> requires <em>teaches</em>, and formal/semi-formal articles avoid slang like <em>stuff</em>.</div>""",
+        unsafe_allow_html=True,
+    )
+
+    st.subheader("3. Sample Excel Report (`Class_Summary`)")
     sample_df = pd.DataFrame([
-        {"Student": "Karim Zaid (@karim_0511)", "Section": "G9-B", "Mode": "Formative", "Attempt 1 (/15)": 7, "Weighted (/15)": 7.0, "Quiz (/15)": "Pending", "Worksheet (/15)": "Pending", "Check Status": "Waiting for Quiz/Worksheet"},
-        {"Student": "Layla Mansour (@layla_0510)", "Section": "A-IG", "Mode": "Formative", "Attempt 1 (/15)": "", "Weighted (/15)": "", "Quiz (/15)": "Pending", "Worksheet (/15)": "Pending", "Check Status": "Waiting for Quiz/Worksheet"},
+        {"Student": "Karim Zaid (@karim_0511)", "Section": "G9-B", "Mode": "Formative", "Attempt 1 (/15)": 9, "Attempt 2 (/15)": 11, "Attempt 3 (/15)": 13, "Weighted (/15)": 10.5, "Quiz (/15)": "12/15", "Worksheet (/15)": "11/15", "Check Status": "Scores Match"},
+        {"Student": "Layla Mansour (@layla_0510)", "Section": "A-IG", "Mode": "Formative", "Attempt 1 (/15)": 13, "Attempt 2 (/15)": "", "Attempt 3 (/15)": "", "Weighted (/15)": 13.0, "Quiz (/15)": "14/15", "Worksheet (/15)": "13/15", "Check Status": "Scores Match"},
     ])
     st.dataframe(sample_df, use_container_width=True)
+    if not found_any:
+        st.caption("Tip: Place `progress_bar.png`, `agents_working.png`, `log_sample.png`, `mcq_sample.png`, and `excel_sample.png` into `evidence/` or `04_Evidence` to display them here.")
+
     if st.button("Back to Home Page", key="evidence_back_home", use_container_width=True):
         _set_role(None)
 
@@ -241,6 +309,7 @@ def _home_page():
     with c2:
         if st.button("Teacher Portal", use_container_width=True):
             _set_role("teacher")
+
     c3, c4 = st.columns(2)
     with c3:
         if st.button("Judges Roadmap", use_container_width=True):
@@ -248,6 +317,7 @@ def _home_page():
     with c4:
         if st.button("Evidence", use_container_width=True):
             _set_role("evidence")
+
     st.divider()
     render_help_guide("all", False)
 
@@ -286,6 +356,10 @@ def _student_portal():
         idx = st.selectbox("Select Topic", range(len(topics)), format_func=lambda i: f"#{topics[i][0]} [{topics[i][3]}] {topics[i][4]}", key=f"top_{stu['username']}", disabled=busy)
         tid, tpap, tskill, tmode, ttit, tprm, *_ = topics[idx]
         st.info(f"**{ttit}** ({tmode} • {tskill})\n\n{tprm}")
+        if tmode == "Formative":
+            st.caption("🟢 **Formative Mode:** Socratic coaching hints are active after submission (once approved by your teacher).")
+        else:
+            st.caption("🟠 **Summative Mode:** Formal check — no Socratic hints during this attempt.")
         stats = get_attempt_stats(stu["username"], tid)
         st.write(f"Attempts: **{stats['used']}/3** | Best: **{stats['best']}/15** | Weighted Writing: **{stats['weighting']['weighted_score']}/15**")
         draft = st.text_area("Write Your Paper 1 Answer", height=160, key=f"dr_{stu['username']}_{tid}", disabled=busy)
@@ -296,14 +370,18 @@ def _student_portal():
             else:
                 st.session_state.submitting = True
                 box, prog = st.empty(), st.progress(10, text="10% — Running Agent: Examiner...")
+                box.info("Working Agent: **Examiner**")
                 try:
                     att = stats["used"] + 1
                     ex, _ = run_examiner(tpap, tskill, ttit, draft.strip(), omitted_bullets=int(omitted))
                     prog.progress(35, text="35% — Running Agent: Linguistics...")
+                    box.info("Working Agent: **Linguistics**")
                     li, _ = run_linguistics(draft.strip(), ex)
                     prog.progress(65, text="65% — Running Agent: Socratic...")
+                    box.info("Working Agent: **Socratic**")
                     so, _ = run_socratic(draft.strip(), f"{ex}\n{li}", assessment_mode=tmode)
                     prog.progress(88, text="88% — Running Agent: Summary...")
+                    box.info("Working Agent: **Summary**")
                     su, _ = run_summary(stu["display_name"], stu["username"], stu["assigned_teacher"], ttit, att, ex, li, so)
                     save_attempt_log(stu["username"], stu["display_name"], stu["assigned_teacher"], tid, ttit, att, tpap, tskill, draft.strip(), f"{ex}\n\n{li}", so, su, omitted_bullets=int(omitted))
                     prog.progress(100, text="100% — Submitted for Teacher Approval")
@@ -402,6 +480,11 @@ def _teacher_portal():
 
     st.divider()
     md = st.radio("Assessment Mode", ASSESSMENT_MODES, horizontal=True)
+    if md == "Formative":
+        st.info("**Formative (التكويني):** Socratic coaching hints are **ON** — students receive guided questions after attempting (once approved) to improve their draft without auto-rewriting.")
+    else:
+        st.warning("**Summative (الختامي):** Socratic coaching hints are **OFF** — formal assessment mode with no hints during the attempt.")
+
     sk = st.selectbox("Defined Focus", PAPER_1_SKILL_FOCUSES, index=1)
     fd = st.text_input("Focus Topic Detail")
     st.caption(f"Title: **{build_focus_topic_title(sk, fd)}**")
@@ -449,7 +532,7 @@ def _teacher_portal():
     if get_submitted_mcq_submissions(tea, student_filter=sel_mcq_stu, case_filter=sel_mcq_case):
         with open(export_mcq_word_doc(tea, student_filter=sel_mcq_stu, case_filter=sel_mcq_case), "rb") as df:
             st.download_button("Download MCQ Review (.docx)", data=df.read(), file_name="esl_asal_mcq_review.docx")
-    if st.button("Build 6-Sheet Excel Report"):
+    if st.button("Build Excel Report"):
         with open(export_excel_report(tea, sec_pick), "rb") as f:
             st.download_button("Download Excel Report (.xlsx)", data=f.read(), file_name="esl_asal_report.xlsx")
 
