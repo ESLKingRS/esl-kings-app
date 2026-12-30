@@ -41,7 +41,7 @@ def get_teacher_sections(teacher_name: str) -> list[str]:
             (teacher_name,),
         ).fetchall()
         conn.close()
-    return [r[0] for r in rows] or ["G9-A", "G9-B", "A-IG", "B-IG"]
+    return [r[0] for r in rows] or ["A-IG"]
 
 
 def set_teacher_sections(teacher_name: str, sections: list[str]):
@@ -88,11 +88,10 @@ def register_teacher(teacher_name: str, password: str, confirm: str):
             "INSERT INTO teachers (teacher_name, password_hash) VALUES (?, ?)",
             (tn, hash_pw(password)),
         )
-        for s in ALL_SECTIONS:
-            conn.execute(
-                "INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)",
-                (tn, s),
-            )
+        conn.execute(
+            "INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)",
+            (tn, "A-IG"),
+        )
         conn.commit()
         conn.close()
     return True, None
