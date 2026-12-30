@@ -3,11 +3,11 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from db_and_errors import ALL_SECTIONS, DEFAULT_STUDENTS, DEFAULT_TEACHERS, TEACHER_SECTIONS_MAP, EVIDENCE_FOLDER, friendly_error, init_db
+from db_and_errors import ALL_SECTIONS, GRADE_9_SECTIONS, GRADE_10_SECTIONS, DEFAULT_STUDENTS, DEFAULT_TEACHERS, TEACHER_SECTIONS_MAP, EVIDENCE_FOLDER, friendly_error, init_db
 from ui_theme import render_header, render_footer
 from help_guide import render_help_guide
 from store_actions import (
-    get_teacher_sections, set_teacher_sections, build_focus_topic_title,
+    get_teacher_sections, set_teacher_sections, build_focus_topic_title, grade_for_section,
     get_assigned_students_only, provision_student_by_teacher, update_student_section_by_teacher,
     change_student_password, change_teacher_password, get_teacher_roster_rows,
     get_notifications, mark_notification_read, mark_all_notifications_read,
@@ -194,7 +194,7 @@ def _quiz_section(username, topic_id, title, skill, att_num, case_label, cq, lq,
 
 
 def _roadmap_page():
-    st.markdown("<div class='esl-card'><h2>Hello Judges, kindly follow the instructions to use ES'L / اسأل</h2><p>Default accounts use password <code>111</code>. Each teacher is assigned only to their own sections and students, and you can add new students, topics, or slots anytime.</p></div>", unsafe_allow_html=True)
+    st.markdown("<div class='esl-card'><h2>Hello Judges, kindly follow the instructions to use ES'L / اسأل</h2><p>Default accounts use password <code>111</code>. Teachers are scoped to their own sections, and Grade 9 / Grade 10 reports are generated separately.</p></div>", unsafe_allow_html=True)
 
     c1, c2 = st.columns(2)
     with c1:
@@ -205,14 +205,14 @@ def _roadmap_page():
         st.table(pd.DataFrame([{"Username": s[0], "Name": s[1], "Teacher": s[2], "Grade": s[3], "Section": s[4]} for s in DEFAULT_STUDENTS]))
 
     st.subheader("Part 1 — Teacher Walkthrough")
-    st.info("**Default Teacher Account:** `Rania_ESL`  |  **Password:** `111`  |  **Sections:** `G9-A`, `A-IG`")
+    st.info("**Default Teacher Account:** `Rania_ESL`  |  **Password:** `111`  |  **Sections:** `G9-A` (Grade 9), `A-IG` (Grade 10)")
     st.markdown(
         """
-1. Click **Home Page** (top-right), open **Teacher Portal**, and sign in as `Rania_ESL` / `111`.
-2. Confirm only `Rania_ESL`'s assigned sections (`G9-A`, `A-IG`) and students (`karim_0511`, `layla_0510`) appear.
-3. Select **`Ex 6 Formal/Semi-Formal Article`** under **Defined Focus**, enter **`Heart of Secondary Education`** in **Focus Topic Detail**, add instructions, and click **Save Topic**.
+1. Click **Home Page**, open **Teacher Portal**, and sign in as `Rania_ESL` / `111`.
+2. In **Active Grade & Section Context**, choose **Grade 9** and **`G9-A`** so topics, roster, and Excel export apply strictly to Grade 9.
+3. Select **`Ex 6 Formal/Semi-Formal Article`** under **Defined Focus**, enter **`Heart of Secondary Education`**, and click **Save Topic**.
 4. Add an office-hour slot during school hours (`07:30–15:00`, today or future date).
-5. After the student submits, return to `Rania_ESL` to **approve the coaching log**, save the **worksheet score (/15)**, and export the **Excel report**.
+5. After student submission, approve the log, save the worksheet score (`/15`), and build the **Grade 9 Excel report**.
         """
     )
 
@@ -229,8 +229,7 @@ def _roadmap_page():
     st.markdown(
         """
 8. Up to **3 attempts** per topic are supported (`50/25/25`, or `80/10/10` on jumps &ge; 5), unlocking the 15-question 4-minute quiz when eligible.
-9. Return to `Rania_ESL` / `111` to **Approve Log**, export the **Excel report** (and **MCQ Word Review** if quizzes are submitted).
-10. Return to `karim_0511` / `111` to read **Approved Coaching Logs**.
+9. Return to `Rania_ESL` / `111` to **Approve Log**, export the cohort **Excel report**, and review **Approved Coaching Logs** as `karim_0511`.
         """
     )
 
@@ -288,10 +287,10 @@ def _evidence_page():
         unsafe_allow_html=True,
     )
 
-    st.subheader("4. Sample Excel Report (`Class_Summary`)")
+    st.subheader("4. Sample Excel Report (`Class_Summary` — Separated by Grade)")
     sample_df = pd.DataFrame([
-        {"Student": "Karim Zaid (@karim_0511)", "Section": "G9-A", "Mode": "Formative", "Attempt 1 (/15)": 9, "Attempt 2 (/15)": 11, "Attempt 3 (/15)": 13, "Weighted (/15)": 10.5, "Quiz (/15)": "12/15", "Worksheet (/15)": "11/15", "Check Status": "Scores Match"},
-        {"Student": "Layla Mansour (@layla_0510)", "Section": "A-IG", "Mode": "Formative", "Attempt 1 (/15)": 13, "Attempt 2 (/15)": "", "Attempt 3 (/15)": "", "Weighted (/15)": 13.0, "Quiz (/15)": "14/15", "Worksheet (/15)": "13/15", "Check Status": "Scores Match"},
+        {"Cohort Grade": "Grade 9", "Student": "Karim Zaid (@karim_0511)", "Section": "G9-A", "Mode": "Formative", "Attempt 1 (/15)": 9, "Weighted (/15)": 10.5, "Quiz (/15)": "12/15", "Worksheet (/15)": "11/15", "Check Status": "Scores Match"},
+        {"Cohort Grade": "Grade 10", "Student": "Layla Mansour (@layla_0510)", "Section": "A-IG", "Mode": "Formative", "Attempt 1 (/15)": 13, "Weighted (/15)": 13.0, "Quiz (/15)": "14/15", "Worksheet (/15)": "13/15", "Check Status": "Scores Match"},
     ])
     st.dataframe(sample_df, use_container_width=True)
     if not found_any:
@@ -350,7 +349,7 @@ def _student_portal():
     _password_box("student", stu["username"])
     _notifications_box("student", stu["username"])
 
-    topics = list_topics_for_teacher(stu["assigned_teacher"])
+    topics = list_topics_for_teacher(stu["assigned_teacher"], grade_filter=stu["grade_level"], section_filter=stu["section"])
     slots = get_open_slots(stu["assigned_teacher"])
     if topics:
         idx = st.selectbox("Select Topic", range(len(topics)), format_func=lambda i: f"#{topics[i][0]} [{topics[i][3]}] {topics[i][4]}", key=f"top_{stu['username']}", disabled=busy)
@@ -437,6 +436,7 @@ def _teacher_portal():
     tea = st.session_state.teacher
     st.query_params["teacher"] = tea
     secs = get_teacher_sections(tea)
+    avail_grades = sorted({grade_for_section(s) for s in secs if grade_for_section(s) != "All"})
     a, b = st.columns([4, 1])
     a.success(f"Teacher: **{tea}** | Sections: **{', '.join(secs)}**")
     if b.button("Sign Out"):
@@ -455,13 +455,22 @@ def _teacher_portal():
     _password_box("teacher", tea)
     _notifications_box("teacher", tea)
 
-    all_stu = get_assigned_students_only(tea, "All")
-    sec_pick = st.selectbox("Filter Roster by Section", ["All"] + secs)
+    st.subheader("Active Grade & Section Context")
+    f_col1, f_col2 = st.columns(2)
+    grade_pick = f_col1.selectbox("Active Grade", ["All"] + avail_grades, key="ctx_grade")
+    grade_secs = [s for s in secs if grade_pick == "All" or grade_for_section(s) == grade_pick] or secs
+    sec_pick = f_col2.selectbox("Active Section", ["All"] + grade_secs, key="ctx_sec")
+
+    all_stu = get_assigned_students_only(tea, section_filter=sec_pick, grade_filter=grade_pick)
+    allowed_usernames = {r[0] for r in all_stu}
+
     c1, c2 = st.columns(2)
     with c1:
         with st.form("add_stu"):
             fn, un = st.text_input("Full Name"), st.text_input("Username")
-            gr, sc, ip = st.selectbox("Grade", ["Grade 9", "Grade 10"]), st.selectbox("Section", secs), st.text_input("Initial Password", value="111")
+            gr = st.selectbox("Grade", ["Grade 9", "Grade 10"], index=0 if grade_pick == "Grade 9" else 1)
+            sc = st.selectbox("Section", secs)
+            ip = st.text_input("Initial Password", value="111")
             if st.form_submit_button("Create Student"):
                 ok, msg = provision_student_by_teacher(tea, un, fn, ip, section=sc, grade_level=gr)
                 (st.success if ok else st.error)(msg)
@@ -487,15 +496,17 @@ def _teacher_portal():
 
     sk = st.selectbox("Defined Focus", PAPER_1_SKILL_FOCUSES, index=1)
     fd = st.text_input("Focus Topic Detail")
-    st.caption(f"Title: **{build_focus_topic_title(sk, fd)}**")
+    topic_grade = grade_pick if grade_pick != "All" else (grade_for_section(sec_pick) if sec_pick != "All" else "All")
+    topic_sec = sec_pick
+    st.caption(f"Title: **{build_focus_topic_title(sk, fd)}** • Scope: **{topic_grade} / {topic_sec}**")
     with st.form("topic_f"):
         pap, wks, prm = st.selectbox("Paper", PAPER_1_OPTIONS), st.number_input("Weeks", 1, 4, 1), st.text_area("Prompt Instructions", height=75)
         if st.form_submit_button("Save Topic") and prm.strip():
-            create_weekly_topic(tea, pap, sk, md, fd, prm, int(wks))
+            create_weekly_topic(tea, pap, sk, md, fd, prm, int(wks), target_grade=topic_grade, target_section=topic_sec)
             st.success("Saved topic.")
             st.rerun()
 
-    topics = list_topics_for_teacher(tea)
+    topics = list_topics_for_teacher(tea, grade_filter=grade_pick, section_filter=sec_pick)
     if topics and all_stu:
         with st.form("ws_f"):
             su = st.selectbox("Student", [r[0] for r in all_stu], key="ws_s")
@@ -522,7 +533,7 @@ def _teacher_portal():
             st.rerun()
 
     st.divider()
-    roster = get_teacher_roster_rows(tea, sec_pick)
+    roster = get_teacher_roster_rows(tea, section_filter=sec_pick, grade_filter=grade_pick)
     if roster:
         st.dataframe(roster, use_container_width=True)
 
@@ -533,13 +544,14 @@ def _teacher_portal():
         with open(export_mcq_word_doc(tea, student_filter=sel_mcq_stu, case_filter=sel_mcq_case), "rb") as df:
             st.download_button("Download MCQ Review (.docx)", data=df.read(), file_name="esl_asal_mcq_review.docx")
     if st.button("Build Excel Report"):
-        with open(export_excel_report(tea, sec_pick), "rb") as f:
-            st.download_button("Download Excel Report (.xlsx)", data=f.read(), file_name="esl_asal_report.xlsx")
+        xls_path = export_excel_report(tea, section_filter=sec_pick, grade_filter=grade_pick)
+        with open(xls_path, "rb") as f:
+            st.download_button("Download Excel Report (.xlsx)", data=f.read(), file_name=os.path.basename(xls_path))
 
     st.divider()
     st.subheader("Student Submissions & Approvals")
     log_stu_filter = st.selectbox("Filter Logs by Student", ["All"] + [r[0] for r in all_stu], key="log_stu_f")
-    for lid, un, dn, _, _, tt, att, _, _, _, diag, soc, summ, tot, _, app_f, _ in get_teacher_logs(tea, log_stu_filter):
+    for lid, un, dn, _, _, tt, att, _, _, _, diag, soc, summ, tot, _, app_f, _ in get_teacher_logs(tea, log_stu_filter, allowed_usernames=allowed_usernames):
         with st.container(border=True):
             st.markdown(f"**Log #{lid}** | **{dn} (@{un})** | *{tt}* | Attempt **{att}/3** | **{tot}/15**")
             st.write(diag)
