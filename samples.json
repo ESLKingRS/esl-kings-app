@@ -1,6 +1,42 @@
 [
-  {"username": "layla_0510", "display_name": "Layla Mansour", "password": "111", "teacher": "Rania_ESL", "grade": "Grade 10", "section": "A-IG"},
-  {"username": "omar_0511", "display_name": "Omar Haddad", "password": "111", "teacher": "Tariq_ESL", "grade": "Grade 10", "section": "B-IG"},
-  {"username": "salma_0510", "display_name": "Salma Nasser", "password": "111", "teacher": "Nadia_ESL", "grade": "Grade 9", "section": "G9-A"},
-  {"username": "karim_0511", "display_name": "Karim Zaid", "password": "111", "teacher": "Rania_ESL", "grade": "Grade 9", "section": "G9-B"}
+  {
+    "username": "layla_0510",
+    "display_name": "Layla Mansour",
+    "password": "111",
+    "teacher": "Rania_ESL",
+    "grade": "Grade 10",
+    "section": "A-IG"
+  },
+  {
+    "username": "omar_0511",
+    "display_name": "Omar Haddad",
+    "password": "111",
+    "teacher": "Tariq_ESL",
+    "grade": "Grade 10",
+    "section": "B-IG"
+  },
+  {
+    "username": "salma_0510",
+    "display_name": "Salma Nasser",
+    "password": "111",
+    "teacher": "Nadia_ESL",
+    "grade": "Grade 9",
+    "section": "G9-A"
+  },
+  {
+    "username": "karim_0511",
+    "display_name": "Karim Zaid",
+    "password": "111",
+    "teacher": "Rania_ESL",
+    "grade": "Grade 9",
+    "section": "G9-B"
+  },
+  {
+    "username": "nour_0511",
+    "display_name": "Nour Saleh",
+    "password": "111",
+    "teacher": "Omar_ESL",
+    "grade": "Grade 10",
+    "section": "IG2"
+  }
 ]
