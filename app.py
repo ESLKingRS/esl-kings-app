@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from db_and_errors import ALL_SECTIONS, DEFAULT_STUDENTS, DEFAULT_TEACHERS, EVIDENCE_FOLDER, friendly_error, init_db
+from db_and_errors import ALL_SECTIONS, DEFAULT_STUDENTS, DEFAULT_TEACHERS, TEACHER_SECTIONS_MAP, EVIDENCE_FOLDER, friendly_error, init_db
 from ui_theme import render_header, render_footer
 from help_guide import render_help_guide
 from store_actions import (
@@ -194,67 +194,58 @@ def _quiz_section(username, topic_id, title, skill, att_num, case_label, cq, lq,
 
 
 def _roadmap_page():
-    st.markdown("<div class='esl-card'><h2>Hello Judges, kindly follow the instructions to use ES'L / اسأل</h2><p>In testing this app you will use default accounts for teachers and students (password: <code>111</code>), but of course you can add new students, sections, topics, and office-hour slots freely.</p></div>", unsafe_allow_html=True)
+    st.markdown("<div class='esl-card'><h2>Hello Judges, kindly follow the instructions to use ES'L / اسأل</h2><p>Default accounts use password <code>111</code>. Each teacher is assigned only to their own sections and students, and you can add new students, topics, or slots anytime.</p></div>", unsafe_allow_html=True)
 
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Default Teachers (5 Accounts — Password: `111`)**")
-        st.table(pd.DataFrame([{"Username": t} for t in DEFAULT_TEACHERS]))
+        st.table(pd.DataFrame([{"Teacher": t, "Sections": ", ".join(TEACHER_SECTIONS_MAP[t])} for t in DEFAULT_TEACHERS]))
     with c2:
         st.markdown("**Default Students (5 Accounts — Password: `111`)**")
-        st.table(pd.DataFrame([{"Username": s[0], "Name": s[1], "Teacher": s[2], "Section": s[4]} for s in DEFAULT_STUDENTS]))
+        st.table(pd.DataFrame([{"Username": s[0], "Name": s[1], "Teacher": s[2], "Grade": s[3], "Section": s[4]} for s in DEFAULT_STUDENTS]))
 
     st.subheader("Part 1 — Teacher Walkthrough")
-    st.info("**Default Teacher Account:** `Rania_ESL`  |  **Default Password:** `111`")
+    st.info("**Default Teacher Account:** `Rania_ESL`  |  **Password:** `111`  |  **Sections:** `G9-A`, `A-IG`")
     st.markdown(
         """
-1. Return to the **Home Page** (top-right button) and click **Teacher Portal**, then sign in using `Rania_ESL` / `111`.
-2. Select **`Ex 6 Formal/Semi-Formal Article`** under **Defined Focus**.
-3. Enter **`write article (heart of secondary education)`** in **Prompt Instructions**, then click **Save Topic**.
+1. Click **Home Page** (top-right), open **Teacher Portal**, and sign in as `Rania_ESL` / `111`.
+2. Confirm only `Rania_ESL`'s assigned sections (`G9-A`, `A-IG`) and students (`karim_0511`, `layla_0510`) appear.
+3. Select **`Ex 6 Formal/Semi-Formal Article`** under **Defined Focus**, enter **`Heart of Secondary Education`** in **Focus Topic Detail**, add instructions, and click **Save Topic**.
 4. Add an office-hour slot during school hours (`07:30–15:00`, today or future date).
-5. **Note:** After the student submits, return to `Rania_ESL` to **approve the coaching log**, enter/save **hardcopy classwork worksheet marks (`/15`)**, and download the **Excel report** for statistics, adaptive teaching, and differentiation.
+5. After the student submits, return to `Rania_ESL` to **approve the coaching log**, save the **worksheet score (/15)**, and export the **Excel report**.
         """
-    )
-
-    st.markdown(
-        """<div class='esl-card'><strong>About the MCQ Quiz & Excel Report (When, How, and Why)</strong><br/>
-        <strong>When:</strong> The 15-question tailored MCQ quiz unlocks after a high-scoring first attempt (&ge; 13/15), after Attempt 2, or after Attempt 3 when reinforcement is needed; Excel is available anytime.<br/>
-        <strong>How:</strong> Students answer all 15 questions under a 4-minute timer; teachers export the Excel workbook with formulas, jumps, averages, and <code>Stu_&lt;username&gt;</code> tabs.<br/>
-        <strong>Why:</strong> Bridges online drafts with in-class worksheets, highlights gaps quickly, and supports differentiated instruction.</div>""",
-        unsafe_allow_html=True,
     )
 
     st.divider()
     st.subheader("Part 2 — Student Instructions")
-    st.info("**Default Student Account (assigned to `Rania_ESL`, not Layla):** `karim_0511`  |  **Default Password:** `111`  |  Grade 9 — `G9-B`")
+    st.info("**Default Student Account (assigned to `Rania_ESL`):** `karim_0511`  |  **Password:** `111`  |  Grade 9 — `G9-A`")
     st.markdown(
         """
-6. **Sign out** from the teacher account, click **Home Page**, open **Student Portal**, and sign in as `karim_0511` / `111`.
-7. Copy the sample article below (intentionally written with grammar, agreement, tense, and register issues so it scores **&le; 10/15**) and paste it into **Write Your Paper 1 Answer**, then click **Submit Attempt**:
+6. Sign out from the teacher portal, open **Student Portal**, and sign in as `karim_0511` / `111`.
+7. Paste the sample article below into **Write Your Paper 1 Answer** and click **Submit Attempt**:
         """
     )
     st.code(SAMPLE_JURY_ARTICLE, language=None)
     st.markdown(
         """
-8. **Attempts & MCQs:** Up to **3 attempts** per topic encourage revision through Socratic hints (`50/25/25`, or `80/10/10` on jumps &ge; 5), paired with tailored 15-Q MCQs.
-9. Return to **`Rania_ESL` / `111`**, click **Approve Log**, and download the **Excel report** (and **MCQ Word Review** once the quiz case is met).
-10. Return to **`karim_0511` / `111`** to review **Approved Coaching Logs** and **Socratic guiding questions** for exam readiness.
+8. Up to **3 attempts** per topic are supported (`50/25/25`, or `80/10/10` on jumps &ge; 5), unlocking the 15-question 4-minute quiz when eligible.
+9. Return to `Rania_ESL` / `111` to **Approve Log**, export the **Excel report** (and **MCQ Word Review** if quizzes are submitted).
+10. Return to `karim_0511` / `111` to read **Approved Coaching Logs**.
         """
     )
 
-    st.warning("**Note for the Jury:** You are performing both the Teacher and Student steps above solely because you are evaluating ES'L / اسأل as a **jury member / judge**.")
     if st.button("Back to Home Page", key="roadmap_back_home", use_container_width=True):
         _set_role(None)
 
 
 def _evidence_page():
-    st.markdown("<div class='esl-card'><h2>ES'L / اسأل — Live Evidence Showcase</h2><p>Visual proof of the evaluation progress bar, multi-agent workflow, coaching log, tailored MCQ quiz, and Excel analytics report.</p></div>", unsafe_allow_html=True)
+    st.markdown("<div class='esl-card'><h2>ES'L / اسأل — Live Evidence Showcase</h2><p>Visual proof of the evaluation progress bar, multi-agent workflow, sample log, MCQ sample, and Excel report.</p></div>", unsafe_allow_html=True)
 
     ev_dirs = [EVIDENCE_FOLDER, "./evidence", "."]
     ev_map = {
         "Progress Bar": ["progress_bar.png", "progress.png"],
         "Agents Working": ["agents_working.png", "agents.png"],
-        "Log Sample": ["log_sample.png", "log.png"],
+        "Sample Log": ["log_sample.png", "sample_log.png", "log.png"],
         "MCQ Sample": ["mcq_sample.png", "mcq.png"],
         "Excel Sample": ["excel_sample.png", "excel.png"],
     }
@@ -280,7 +271,16 @@ def _evidence_page():
     c4.metric("Agent 4: Summary", "88% → 100%", "Pending Approval")
     st.progress(100, text="100% — Submitted for Teacher Approval (4-Role Pipeline Complete)")
 
-    st.subheader("2. Sample Tailored 15-Question MCQ Item")
+    st.subheader("2. Sample Coaching Log (Pending / Approved Preview)")
+    st.markdown(
+        """<div class='esl-approved'><strong>Ex 6 Formal/Semi-Formal Article: Heart of Secondary Education — Attempt #1/3 (Log #1)</strong> • <strong>9/15</strong> (Rania_ESL)<br/>
+        [Examiner] Content: 4/6 | Language: 5/9 | Total: 9/15 (Word count check &amp; register note).<br/>
+        [Linguistics] Subject-verb agreement (<em>it teach &rarr; it teaches</em>) and informal phrasing (<em>stuff</em>).<br/>
+        [Socratic] 1) How can you replace <em>many stuff</em> with formal vocabulary? 2) Which verbs need past tense in your narrative example?</div>""",
+        unsafe_allow_html=True,
+    )
+
+    st.subheader("3. Sample Tailored 15-Question MCQ Item")
     st.markdown(
         """<div class='esl-approved'><strong>Q1 (Language — Subject-Verb Agreement):</strong> In <em>"Secondary school is very important because it teach them many stuff"</em>, which revision fits Cambridge IGCSE ESL (0510/0511)?<br/>
         • A) <code>it teaches them many things</code> &nbsp;• B) <code>it teaching them stuff</code> &nbsp;• C) <code>it teach many stuff</code> &nbsp;• D) <code>it are teaching stuff</code><br/>
@@ -288,14 +288,14 @@ def _evidence_page():
         unsafe_allow_html=True,
     )
 
-    st.subheader("3. Sample Excel Report (`Class_Summary`)")
+    st.subheader("4. Sample Excel Report (`Class_Summary`)")
     sample_df = pd.DataFrame([
-        {"Student": "Karim Zaid (@karim_0511)", "Section": "G9-B", "Mode": "Formative", "Attempt 1 (/15)": 9, "Attempt 2 (/15)": 11, "Attempt 3 (/15)": 13, "Weighted (/15)": 10.5, "Quiz (/15)": "12/15", "Worksheet (/15)": "11/15", "Check Status": "Scores Match"},
+        {"Student": "Karim Zaid (@karim_0511)", "Section": "G9-A", "Mode": "Formative", "Attempt 1 (/15)": 9, "Attempt 2 (/15)": 11, "Attempt 3 (/15)": 13, "Weighted (/15)": 10.5, "Quiz (/15)": "12/15", "Worksheet (/15)": "11/15", "Check Status": "Scores Match"},
         {"Student": "Layla Mansour (@layla_0510)", "Section": "A-IG", "Mode": "Formative", "Attempt 1 (/15)": 13, "Attempt 2 (/15)": "", "Attempt 3 (/15)": "", "Weighted (/15)": 13.0, "Quiz (/15)": "14/15", "Worksheet (/15)": "13/15", "Check Status": "Scores Match"},
     ])
     st.dataframe(sample_df, use_container_width=True)
     if not found_any:
-        st.caption("Tip: Place `progress_bar.png`, `agents_working.png`, `log_sample.png`, `mcq_sample.png`, and `excel_sample.png` into `evidence/` or `04_Evidence` to display them here.")
+        st.caption("Tip: Place `progress_bar.png`, `agents_working.png`, `log_sample.png`, `mcq_sample.png`, and `excel_sample.png` into `evidence/` or `04_Evidence` to display screenshot images above the cards.")
 
     if st.button("Back to Home Page", key="evidence_back_home", use_container_width=True):
         _set_role(None)
@@ -461,7 +461,7 @@ def _teacher_portal():
     with c1:
         with st.form("add_stu"):
             fn, un = st.text_input("Full Name"), st.text_input("Username")
-            gr, sc, ip = st.selectbox("Grade", ["Grade 9", "Grade 10"]), st.selectbox("Section", ALL_SECTIONS), st.text_input("Initial Password", value="111")
+            gr, sc, ip = st.selectbox("Grade", ["Grade 9", "Grade 10"]), st.selectbox("Section", secs), st.text_input("Initial Password", value="111")
             if st.form_submit_button("Create Student"):
                 ok, msg = provision_student_by_teacher(tea, un, fn, ip, section=sc, grade_level=gr)
                 (st.success if ok else st.error)(msg)
@@ -471,7 +471,7 @@ def _teacher_portal():
         if all_stu:
             with st.form("upd_sec"):
                 up = st.selectbox("Student", [r[0] for r in all_stu])
-                gr2, sp = st.selectbox("New Grade", ["Grade 9", "Grade 10"], key="gr2"), st.selectbox("New Section", ALL_SECTIONS, key="sp2")
+                gr2, sp = st.selectbox("New Grade", ["Grade 9", "Grade 10"], key="gr2"), st.selectbox("New Section", secs, key="sp2")
                 if st.form_submit_button("Update Section"):
                     ok, msg = update_student_section_by_teacher(tea, up, sp, new_grade=gr2)
                     (st.success if ok else st.error)(msg)
