@@ -8,6 +8,14 @@
     "section": "A-IG"
   },
   {
+    "username": "karim_0511",
+    "display_name": "Karim Zaid",
+    "password": "111",
+    "teacher": "Rania_ESL",
+    "grade": "Grade 9",
+    "section": "G9-A"
+  },
+  {
     "username": "omar_0511",
     "display_name": "Omar Haddad",
     "password": "111",
@@ -20,14 +28,6 @@
     "display_name": "Salma Nasser",
     "password": "111",
     "teacher": "Nadia_ESL",
-    "grade": "Grade 9",
-    "section": "G9-A"
-  },
-  {
-    "username": "karim_0511",
-    "display_name": "Karim Zaid",
-    "password": "111",
-    "teacher": "Rania_ESL",
     "grade": "Grade 9",
     "section": "G9-B"
   },
