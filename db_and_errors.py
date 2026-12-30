@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 BASE_HUB = (
     "/content/drive/MyDrive/ESL_Asal_Permanent_Hub"
-    if os.path.exists("/content/drive/MyDrive")
+    if os.path.exists("/content/drive")
     else "./ESL_Asal_Permanent_Hub"
 )
 DB_FOLDER = os.path.join(BASE_HUB, "01_Database")
@@ -14,13 +14,13 @@ CONFIG_FOLDER = os.path.join(BASE_HUB, "02_Rubrics_and_Config")
 REPORTS_FOLDER = os.path.join(BASE_HUB, "03_Reports")
 EVIDENCE_FOLDER = os.path.join(BASE_HUB, "04_Evidence")
 
-for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER, EVIDENCE_FOLDER, "./evidence"):
+for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER, EVIDENCE_FOLDER):
     os.makedirs(_d, exist_ok=True)
 
 DB_PATH = os.path.join(DB_FOLDER, "esl_asal.db")
-DB_LOCK = threading.Lock()
+DB_LOCK = threading.RLock()
 
-DEFAULT_TEACHERS = ["Rania_ESL", "Tariq_ESL", "Nadia_ESL"]
+DEFAULT_TEACHERS = ["Rania_ESL", "Tariq_ESL", "Nadia_ESL", "Omar_ESL", "Layla_ESL"]
 DEFAULT_PASSWORD = "111"
 GRADE_9_SECTIONS = ["G9-A", "G9-B", "IG1"]
 GRADE_10_SECTIONS = ["A-IG", "B-IG", "IG2"]
@@ -31,6 +31,7 @@ DEFAULT_STUDENTS = [
     ("omar_0511", "Omar Haddad", "Tariq_ESL", "Grade 10", "B-IG"),
     ("salma_0510", "Salma Nasser", "Nadia_ESL", "Grade 9", "G9-A"),
     ("karim_0511", "Karim Zaid", "Rania_ESL", "Grade 9", "G9-B"),
+    ("nour_0511", "Nour Saleh", "Omar_ESL", "Grade 10", "IG2"),
 ]
 
 
@@ -66,7 +67,7 @@ def ensure_default_accounts(cur: sqlite3.Cursor):
             """,
             (t, pw),
         )
-        for s in ("G9-A", "G9-B", "A-IG", "B-IG"):
+        for s in ALL_SECTIONS:
             cur.execute(
                 "INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)",
                 (t, s),
@@ -134,3 +135,6 @@ def init_db():
 
         conn.commit()
         conn.close()
+
+
+init_db()
