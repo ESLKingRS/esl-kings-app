@@ -1,24 +1,23 @@
-# ==============================================================================
-# FILE: db_and_errors.py (GITHUB / STREAMLIT CLOUD)
-# قاعدة البيانات المحلية، إصلاح الحسابات الافتراضية، ومعالجة الأخطاء
-# ==============================================================================
-
 import os
 import sqlite3
 import hashlib
 import threading
 from datetime import datetime, timedelta
 
-BASE_HUB = os.path.join(os.getcwd(), "esl_kings_data")
+BASE_HUB = (
+    "/content/drive/MyDrive/ESL_Asal_Permanent_Hub"
+    if os.path.exists("/content/drive/MyDrive")
+    else "./ESL_Asal_Permanent_Hub"
+)
 DB_FOLDER = os.path.join(BASE_HUB, "01_Database")
 CONFIG_FOLDER = os.path.join(BASE_HUB, "02_Rubrics_and_Config")
 REPORTS_FOLDER = os.path.join(BASE_HUB, "03_Reports")
 EVIDENCE_FOLDER = os.path.join(BASE_HUB, "04_Evidence")
 
-for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER, EVIDENCE_FOLDER):
+for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER, EVIDENCE_FOLDER, "./evidence"):
     os.makedirs(_d, exist_ok=True)
 
-DB_PATH = os.path.join(DB_FOLDER, "esl_kings.db")
+DB_PATH = os.path.join(DB_FOLDER, "esl_asal.db")
 DB_LOCK = threading.Lock()
 
 DEFAULT_TEACHERS = ["Rania_ESL", "Tariq_ESL", "Nadia_ESL"]
@@ -36,31 +35,27 @@ DEFAULT_STUDENTS = [
 
 
 def friendly_error(err: Exception, action: str = "completing your request") -> str:
-    """يحوّل الأخطاء التقنية إلى رسالة واضحة."""
     low = str(err).lower()
     if "429" in low or "quota" in low or "rate" in low:
         return f"Rate limit reached while {action}. Please wait and try again."
     if "503" in low or "overloaded" in low or "unavailable" in low:
         return f"AI service is busy while {action}. Please try again."
     if "api_key" in low or "401" in low or "403" in low:
-        return f"API key issue while {action}. Check GEMINI_API_KEY in Secrets."
+        return f"API key issue while {action}. Check GEMINI_API_KEY."
     return f"Issue while {action}: {str(err)[:180]}"
 
 
 def hash_pw(password: str) -> str:
-    """يشفّر كلمة المرور بـ SHA-256 مع salt ثابت."""
-    return hashlib.sha256(f"esl_kings_salt:{password}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"esl_asal_salt:{password}".encode("utf-8")).hexdigest()
 
 
 def get_conn() -> sqlite3.Connection:
-    """يفتح اتصال SQLite محلي آمن للخيوط."""
     conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=DELETE;")
     return conn
 
 
 def ensure_default_accounts(cur: sqlite3.Cursor):
-    """يؤكد ويعيد ضبط حسابات المعلمين والطلاب الافتراضية بكلمة المرور 111."""
     pw = hash_pw(DEFAULT_PASSWORD)
     for t in DEFAULT_TEACHERS:
         cur.execute(
@@ -93,7 +88,6 @@ def ensure_default_accounts(cur: sqlite3.Cursor):
 
 
 def init_db():
-    """ينشئ الجداول التسعة ويبذر البيانات الأولية."""
     with DB_LOCK:
         conn = get_conn()
         cur = conn.cursor()
@@ -140,6 +134,3 @@ def init_db():
 
         conn.commit()
         conn.close()
-
-
-init_db()
