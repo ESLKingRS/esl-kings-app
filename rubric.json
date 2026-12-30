@@ -1,6 +1,5 @@
 {
   "course": "Cambridge IGCSE ESL (0510/0511) Paper 1 (60 Marks, 2 Hours)",
-  "brand": "ES'L / اسأل",
   "grades": ["Grade 9", "Grade 10"],
   "sections": ["G9-A", "G9-B", "IG1", "IG2", "A-IG", "B-IG"],
   "app_type": "web application co-pilot assistant for IGCSE ESL assessment",
