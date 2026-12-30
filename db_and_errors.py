@@ -20,17 +20,25 @@ for _d in (BASE_HUB, DB_FOLDER, CONFIG_FOLDER, REPORTS_FOLDER, EVIDENCE_FOLDER):
 DB_PATH = os.path.join(DB_FOLDER, "esl_asal.db")
 DB_LOCK = threading.RLock()
 
-DEFAULT_TEACHERS = ["Rania_ESL", "Tariq_ESL", "Nadia_ESL", "Omar_ESL", "Layla_ESL"]
 DEFAULT_PASSWORD = "111"
 GRADE_9_SECTIONS = ["G9-A", "G9-B", "IG1"]
 GRADE_10_SECTIONS = ["A-IG", "B-IG", "IG2"]
 ALL_SECTIONS = GRADE_9_SECTIONS + GRADE_10_SECTIONS
 
+TEACHER_SECTIONS_MAP = {
+    "Rania_ESL": ["G9-A", "A-IG"],
+    "Tariq_ESL": ["B-IG", "IG1"],
+    "Nadia_ESL": ["G9-B"],
+    "Omar_ESL": ["IG2"],
+    "Layla_ESL": ["A-IG"],
+}
+DEFAULT_TEACHERS = list(TEACHER_SECTIONS_MAP.keys())
+
 DEFAULT_STUDENTS = [
     ("layla_0510", "Layla Mansour", "Rania_ESL", "Grade 10", "A-IG"),
+    ("karim_0511", "Karim Zaid", "Rania_ESL", "Grade 9", "G9-A"),
     ("omar_0511", "Omar Haddad", "Tariq_ESL", "Grade 10", "B-IG"),
-    ("salma_0510", "Salma Nasser", "Nadia_ESL", "Grade 9", "G9-A"),
-    ("karim_0511", "Karim Zaid", "Rania_ESL", "Grade 9", "G9-B"),
+    ("salma_0510", "Salma Nasser", "Nadia_ESL", "Grade 9", "G9-B"),
     ("nour_0511", "Nour Saleh", "Omar_ESL", "Grade 10", "IG2"),
 ]
 
@@ -67,7 +75,8 @@ def ensure_default_accounts(cur: sqlite3.Cursor):
             """,
             (t, pw),
         )
-        for s in ALL_SECTIONS:
+        cur.execute("DELETE FROM teacher_sections WHERE teacher_name=?", (t,))
+        for s in TEACHER_SECTIONS_MAP.get(t, ["A-IG"]):
             cur.execute(
                 "INSERT OR IGNORE INTO teacher_sections (teacher_name, section_code) VALUES (?, ?)",
                 (t, s),
