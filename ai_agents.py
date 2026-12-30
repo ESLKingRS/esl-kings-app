@@ -27,7 +27,7 @@ SOCRATIC GUIDANCE & FEEDBACK PROTOCOL:
 """
 
 
-def _get_gemini_api_key() -> str:
+def _get_gemini_api_key():
     try:
         import streamlit as st
         secret_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
