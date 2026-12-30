@@ -64,6 +64,12 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
+def _ensure_column(cur: sqlite3.Cursor, table: str, col: str, ddl: str):
+    existing = {r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()}
+    if col not in existing:
+        cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def ensure_default_accounts(cur: sqlite3.Cursor):
     pw = hash_pw(DEFAULT_PASSWORD)
     for t in DEFAULT_TEACHERS:
@@ -105,7 +111,10 @@ def init_db():
         cur.execute("CREATE TABLE IF NOT EXISTS teachers (id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_name TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL)")
         cur.execute("CREATE TABLE IF NOT EXISTS teacher_sections (id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_name TEXT NOT NULL, section_code TEXT NOT NULL, UNIQUE(teacher_name, section_code))")
         cur.execute("CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, assigned_teacher TEXT NOT NULL, grade_level TEXT NOT NULL DEFAULT 'Grade 10', section TEXT NOT NULL DEFAULT 'A-IG')")
-        cur.execute("CREATE TABLE IF NOT EXISTS topics (id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_name TEXT NOT NULL, paper TEXT NOT NULL, skill_focus TEXT NOT NULL DEFAULT 'Ex 5 Informal Email', assessment_mode TEXT NOT NULL DEFAULT 'Formative', title TEXT NOT NULL, prompt_text TEXT NOT NULL, duration_days INTEGER DEFAULT 7, start_date TEXT NOT NULL, due_date TEXT NOT NULL)")
+        cur.execute("CREATE TABLE IF NOT EXISTS topics (id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_name TEXT NOT NULL, paper TEXT NOT NULL, skill_focus TEXT NOT NULL DEFAULT 'Ex 5 Informal Email', assessment_mode TEXT NOT NULL DEFAULT 'Formative', target_grade TEXT NOT NULL DEFAULT 'All', target_section TEXT NOT NULL DEFAULT 'All', title TEXT NOT NULL, prompt_text TEXT NOT NULL, duration_days INTEGER DEFAULT 7, start_date TEXT NOT NULL, due_date TEXT NOT NULL)")
+        _ensure_column(cur, "topics", "target_grade", "TEXT NOT NULL DEFAULT 'All'")
+        _ensure_column(cur, "topics", "target_section", "TEXT NOT NULL DEFAULT 'All'")
+
         cur.execute("CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, display_name TEXT NOT NULL, teacher TEXT NOT NULL, topic_id INTEGER NOT NULL, topic_title TEXT NOT NULL, attempt_number INTEGER NOT NULL, paper TEXT NOT NULL, skill TEXT NOT NULL, draft TEXT NOT NULL, diagnostic_note TEXT NOT NULL, socratic_questions TEXT NOT NULL, summary_note TEXT NOT NULL, content_score INTEGER DEFAULT 0, language_score INTEGER DEFAULT 0, score_total INTEGER NOT NULL, weaknesses_text TEXT NOT NULL, approved INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
         cur.execute("CREATE TABLE IF NOT EXISTS mcq_quizzes (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, topic_id INTEGER NOT NULL, quiz_mode TEXT NOT NULL DEFAULT 'Standard', questions_json TEXT NOT NULL, answers_json TEXT DEFAULT '{}', total_questions INTEGER DEFAULT 15, correct_count INTEGER DEFAULT -1, started_at TEXT DEFAULT '', completed_at TEXT DEFAULT '', UNIQUE(username, topic_id))")
         cur.execute("CREATE TABLE IF NOT EXISTS indoor_worksheets (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, topic_id INTEGER NOT NULL, teacher_name TEXT NOT NULL, indoor_score INTEGER NOT NULL, teacher_note TEXT DEFAULT '', graded_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(username, topic_id))")
@@ -116,18 +125,36 @@ def init_db():
 
         if cur.execute("SELECT COUNT(*) FROM topics").fetchone()[0] == 0:
             today = datetime.now()
-            cur.execute(
-                "INSERT INTO topics (teacher_name, paper, skill_focus, assessment_mode, title, prompt_text, duration_days, start_date, due_date) VALUES (?, ?, ?, ?, ?, ?, 7, ?, ?)",
-                (
-                    "Rania_ESL",
-                    "Paper 1 (Reading & Writing — 0510/0511)",
-                    "Ex 6 Formal/Semi-Formal Article",
-                    "Formative",
-                    "Ex 6 Formal/Semi-Formal Article: Heart of Secondary Education",
-                    "Write an article (120-160 words) about the heart of secondary education.",
-                    today.strftime("%Y-%m-%d"),
-                    (today + timedelta(days=7)).strftime("%Y-%m-%d"),
-                ),
+            due = (today + timedelta(days=7)).strftime("%Y-%m-%d")
+            t_str = today.strftime("%Y-%m-%d")
+            cur.executemany(
+                "INSERT INTO topics (teacher_name, paper, skill_focus, assessment_mode, target_grade, target_section, title, prompt_text, duration_days, start_date, due_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 7, ?, ?)",
+                [
+                    (
+                        "Rania_ESL",
+                        "Paper 1 (Reading & Writing — 0510/0511)",
+                        "Ex 6 Formal/Semi-Formal Article",
+                        "Formative",
+                        "Grade 9",
+                        "G9-A",
+                        "Ex 6 Article (Grade 9 / G9-A): Heart of Secondary Education",
+                        "Write an article (120-160 words) about the heart of secondary education for Grade 9.",
+                        t_str,
+                        due,
+                    ),
+                    (
+                        "Rania_ESL",
+                        "Paper 1 (Reading & Writing — 0510/0511)",
+                        "Ex 5 Informal Email",
+                        "Formative",
+                        "Grade 10",
+                        "A-IG",
+                        "Ex 5 Informal Email (Grade 10 / A-IG): School Exchange Update",
+                        "Write an informal email (120-160 words) updating a friend on your Grade 10 coursework.",
+                        t_str,
+                        due,
+                    ),
+                ],
             )
 
         if cur.execute("SELECT COUNT(*) FROM office_hours").fetchone()[0] == 0:
