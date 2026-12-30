@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 import openpyxl
 from docx import Document
-from db_and_errors import ALL_SECTIONS, DB_LOCK, DEFAULT_PASSWORD, REPORTS_FOLDER, get_conn, hash_pw
+from db_and_errors import ALL_SECTIONS, GRADE_9_SECTIONS, GRADE_10_SECTIONS, DB_LOCK, DEFAULT_PASSWORD, REPORTS_FOLDER, get_conn, hash_pw
 
 
 def _safe_sheet(name: str, fallback: str = "Sheet") -> str:
@@ -15,6 +15,14 @@ def _safe_sheet(name: str, fallback: str = "Sheet") -> str:
 def build_focus_topic_title(skill_focus: str, detail: str = "") -> str:
     detail = (detail or "").strip()
     return f"{skill_focus}: {detail}" if detail else skill_focus
+
+
+def grade_for_section(section_code: str) -> str:
+    if section_code in GRADE_9_SECTIONS:
+        return "Grade 9"
+    if section_code in GRADE_10_SECTIONS:
+        return "Grade 10"
+    return "All"
 
 
 def compute_attempt_weighting(scores: list[float]) -> dict:
@@ -157,19 +165,19 @@ def change_student_password(username: str, old_pw: str, new_pw: str, confirm_pw:
     return True, "Password updated."
 
 
-def get_assigned_students_only(teacher_name: str, section_filter: str = "All"):
+def get_assigned_students_only(teacher_name: str, section_filter: str = "All", grade_filter: str = "All"):
     with DB_LOCK:
         conn = get_conn()
+        sql = "SELECT username, display_name, grade_level, section FROM students WHERE assigned_teacher=?"
+        params = [teacher_name]
+        if grade_filter and grade_filter != "All":
+            sql += " AND grade_level=?"
+            params.append(grade_filter)
         if section_filter and section_filter != "All":
-            rows = conn.execute(
-                "SELECT username, display_name, grade_level, section FROM students WHERE assigned_teacher=? AND section=? ORDER BY username",
-                (teacher_name, section_filter),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT username, display_name, grade_level, section FROM students WHERE assigned_teacher=? ORDER BY username",
-                (teacher_name,),
-            ).fetchall()
+            sql += " AND section=?"
+            params.append(section_filter)
+        sql += " ORDER BY grade_level, section, username"
+        rows = conn.execute(sql, params).fetchall()
         conn.close()
     return rows
 
@@ -217,8 +225,8 @@ def update_student_section_by_teacher(teacher_name: str, username: str, new_sect
     return True, "Section updated."
 
 
-def get_teacher_roster_rows(teacher_name: str, section_filter: str = "All"):
-    students = get_assigned_students_only(teacher_name, section_filter)
+def get_teacher_roster_rows(teacher_name: str, section_filter: str = "All", grade_filter: str = "All"):
+    students = get_assigned_students_only(teacher_name, section_filter=section_filter, grade_filter=grade_filter)
     out = []
     with DB_LOCK:
         conn = get_conn()
@@ -279,29 +287,49 @@ def create_weekly_topic(
     detail: str,
     prompt_text: str,
     weeks: int = 1,
+    target_grade: str = "All",
+    target_section: str = "All",
 ):
-    title = build_focus_topic_title(skill_focus, detail)
+    base_title = build_focus_topic_title(skill_focus, detail)
+    scope_tag = ""
+    if target_grade != "All" and target_section != "All":
+        scope_tag = f" ({target_grade} / {target_section})"
+    elif target_grade != "All":
+        scope_tag = f" ({target_grade})"
+    elif target_section != "All":
+        scope_tag = f" ({target_section})"
+    title = f"{base_title}{scope_tag}" if scope_tag and scope_tag not in base_title else base_title
     today = datetime.now().strftime("%Y-%m-%d")
     due = (datetime.now() + timedelta(days=int(weeks) * 7)).strftime("%Y-%m-%d")
     with DB_LOCK:
         conn = get_conn()
         conn.execute(
-            "INSERT INTO topics (teacher_name, paper, skill_focus, assessment_mode, title, prompt_text, duration_days, start_date, due_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (teacher_name, paper, skill_focus, assessment_mode, title, prompt_text.strip(), int(weeks) * 7, today, due),
+            "INSERT INTO topics (teacher_name, paper, skill_focus, assessment_mode, target_grade, target_section, title, prompt_text, duration_days, start_date, due_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (teacher_name, paper, skill_focus, assessment_mode, target_grade, target_section, title, prompt_text.strip(), int(weeks) * 7, today, due),
         )
         conn.commit()
         conn.close()
 
 
-def list_topics_for_teacher(teacher_name: str):
+def list_topics_for_teacher(teacher_name: str, grade_filter: str = "All", section_filter: str = "All"):
     with DB_LOCK:
         conn = get_conn()
         rows = conn.execute(
-            "SELECT id, teacher_name, paper, assessment_mode, title, prompt_text, skill_focus FROM topics WHERE teacher_name=? ORDER BY id DESC",
+            "SELECT id, teacher_name, paper, assessment_mode, title, prompt_text, skill_focus, target_grade, target_section FROM topics WHERE teacher_name=? ORDER BY id DESC",
             (teacher_name,),
         ).fetchall()
         conn.close()
-    return rows
+    if grade_filter == "All" and section_filter == "All":
+        return rows
+    filtered = []
+    for r in rows:
+        tg = r[7] or "All"
+        ts = r[8] or "All"
+        g_ok = (grade_filter == "All") or (tg == "All") or (tg == grade_filter)
+        s_ok = (section_filter == "All") or (ts == "All") or (ts == section_filter)
+        if g_ok and s_ok:
+            filtered.append(r)
+    return filtered or rows
 
 
 def get_attempt_stats(username: str, topic_id: int) -> dict:
@@ -384,7 +412,7 @@ def get_student_logs(username: str):
     return rows
 
 
-def get_teacher_logs(teacher_name: str, student_filter: str = "All"):
+def get_teacher_logs(teacher_name: str, student_filter: str = "All", allowed_usernames: set[str] | None = None):
     with DB_LOCK:
         conn = get_conn()
         if student_filter and student_filter != "All":
@@ -398,6 +426,8 @@ def get_teacher_logs(teacher_name: str, student_filter: str = "All"):
                 (teacher_name,),
             ).fetchall()
         conn.close()
+    if allowed_usernames is not None:
+        rows = [r for r in rows if r[1] in allowed_usernames]
     return rows
 
 
@@ -581,15 +611,21 @@ def flag_meeting_done(slot_id: int, teacher_name: str):
         conn.close()
 
 
-def export_excel_report(teacher_name: str, section_filter: str = "All", filename: str = "esl_asal_report.xlsx") -> str:
+def export_excel_report(
+    teacher_name: str,
+    section_filter: str = "All",
+    grade_filter: str = "All",
+    filename: str | None = None,
+) -> str:
     os.makedirs(REPORTS_FOLDER, exist_ok=True)
+    if not filename:
+        g_slug = grade_filter.replace(" ", "_") if grade_filter != "All" else "AllGrades"
+        s_slug = section_filter if section_filter != "All" else "AllSections"
+        filename = f"esl_asal_report_{g_slug}_{s_slug}.xlsx"
     out_path = os.path.join(REPORTS_FOLDER, filename)
     with DB_LOCK:
         conn = get_conn()
-        students = conn.execute(
-            "SELECT username, display_name, grade_level, section FROM students WHERE assigned_teacher=? ORDER BY username",
-            (teacher_name,),
-        ).fetchall()
+        students = get_assigned_students_only(teacher_name, section_filter=section_filter, grade_filter=grade_filter)
         topics = conn.execute(
             "SELECT id, title, assessment_mode FROM topics WHERE teacher_name=? ORDER BY id DESC",
             (teacher_name,),
@@ -601,8 +637,8 @@ def export_excel_report(teacher_name: str, section_filter: str = "All", filename
         ws_sum = wb.active
         ws_sum.title = _safe_sheet("Class_Summary")
         ws_sum.append([
-            "Student Name", "Username", "Grade", "Section", "Topic", "Mode",
-            "Attempt 1 (/15)", "Attempt 2 (/15)", "Attempt 3 (/15)", "Score Jump",
+            "Cohort Grade", "Cohort Section", "Student Name", "Username", "Grade", "Section",
+            "Topic", "Mode", "Attempt 1 (/15)", "Attempt 2 (/15)", "Attempt 3 (/15)", "Score Jump",
             "Weighted Writing (/15)", "Quiz Score (/15)", "Class Worksheet (/15)",
             "Average (/15)", "Check Status",
         ])
@@ -624,8 +660,6 @@ def export_excel_report(teacher_name: str, section_filter: str = "All", filename
 
         row_idx = 2
         for u, dn, gr, sec in students:
-            if section_filter and section_filter != "All" and sec != section_filter:
-                continue
             attempts = conn.execute(
                 "SELECT attempt_number, score_total, content_score, language_score, approved, weaknesses_text, summary_note, topic_title, created_at "
                 "FROM logs WHERE username=? ORDER BY attempt_number ASC, id ASC",
@@ -658,12 +692,12 @@ def export_excel_report(teacher_name: str, section_filter: str = "All", filename
 
             topic_lbl = attempts[-1][7] if attempts else default_topic_title
             ws_sum.append([
-                dn, u, gr, sec, topic_lbl, default_mode,
+                grade_filter, section_filter, dn, u, gr, sec, topic_lbl, default_mode,
                 att_scores[0], att_scores[1], att_scores[2],
-                f'=IF(G{row_idx}="","",MAX(G{row_idx}:I{row_idx})-G{row_idx})',
+                f'=IF(I{row_idx}="","",MAX(I{row_idx}:K{row_idx})-I{row_idx})',
                 weighted, quiz_val, ws_val,
-                f'=IF(COUNT(K{row_idx}:M{row_idx})=0,"",ROUND(AVERAGE(K{row_idx}:M{row_idx}),1))',
-                f'=IF(OR(L{row_idx}="",M{row_idx}=""),"Waiting for Quiz/Worksheet",IF(ABS(K{row_idx}-M{row_idx})>=4,"Check Difference","Scores Match"))',
+                f'=IF(COUNT(M{row_idx}:O{row_idx})=0,"",ROUND(AVERAGE(M{row_idx}:O{row_idx}),1))',
+                f'=IF(OR(N{row_idx}="",O{row_idx}=""),"Waiting for Quiz/Worksheet",IF(ABS(M{row_idx}-O{row_idx})>=4,"Check Difference","Scores Match"))',
             ])
 
             avg_vals = [v for v in (weighted, quiz_val, ws_val) if isinstance(v, (int, float))]
@@ -711,18 +745,13 @@ def export_excel_report(teacher_name: str, section_filter: str = "All", filename
         ws_guide = wb.create_sheet(title=_safe_sheet("Guide_Sheets_and_Columns"))
         ws_guide.append(["Sheet Name", "Column / Item", "Simple Meaning", "Action to Take"])
         for item in [
-            ("Class_Summary", "Mode", "Formative (Socratic hints active) or Summative (no hints during attempt).", "Verify Formative is used for coaching drafts and Summative for formal checks."),
-            ("Class_Summary", "Score Jump", "Difference between highest score and Attempt 1 score.", "Review jumps >= 5 where 80/10/10 weighting applies to verify consistent progress."),
-            ("Class_Summary", "Weighted Writing (/15)", "Weighted writing mark out of 15 across attempts (50/25/25 or 80/10/10).", "Use as the primary weighted writing mark for reporting and guidance."),
-            ("Class_Summary", "Quiz Score (/15)", "Score on the 4-minute 15-question multiple-choice quiz.", "Inspect missed items in the MCQ Mark Scheme export if score < 11/15."),
-            ("Class_Summary", "Class Worksheet (/15)", "Teacher-entered score out of 15 for the in-class worksheet.", "Enter worksheet marks promptly to complete multi-source averages."),
-            ("Class_Summary", "Average (/15)", "Mean score out of 15 across available assessment components.", "Flag students below 9/15 for targeted feedback or office-hour support."),
-            ("Class_Summary", "Check Status", "Flags score differences >= 4 between weighted writing and class worksheet.", "When 'Check Difference' appears, compare drafting conditions vs. in-class performance."),
-            ("Teacher_Students_Roster", "Section", "Grade 9 or Grade 10 section (G9-A, G9-B, IG1, IG2, A-IG, B-IG).", "Group students by section for pacing and targeted tasks."),
-            ("Teacher_Students_Roster", "Weaknesses", "Detected IGCSE ESL focus areas from diagnostic and summary notes.", "Plan mini-lessons around recurring focus areas across the class."),
-            ("Office_Hours_Bookings", "Status & Student Question", "Shows whether slot is Open or Booked and the student's prepared question.", "Read the student's question before the slot and guide with Socratic prompts."),
-            ("Office_Hours_Bookings", "Completed", "Shows whether the teacher marked the coaching session completed.", "Mark completed once the session finishes so follow-up tracking stays accurate."),
-            ("Stu_<username>", "Record Type & Score (/15)", "Individual student history of Writing Attempts, Worksheets, and 15-Q MCQs.", "Use each student's sheet during 1-on-1 conferences or progress reviews."),
+            ("Class_Summary", "Cohort Grade / Section", "Shows the grade/section filter used to generate this workbook (Grade 9 and Grade 10 are separated).", "Verify the exported file matches the cohort before sharing."),
+            ("Class_Summary", "Score Jump", "Difference between highest score and Attempt 1 score.", "Review jumps >= 5 where 80/10/10 weighting applies."),
+            ("Class_Summary", "Weighted Writing (/15)", "Weighted writing mark out of 15 across attempts (50/25/25 or 80/10/10).", "Use as the primary weighted writing mark."),
+            ("Class_Summary", "Check Status", "Flags score differences >= 4 between weighted writing and class worksheet.", "Compare drafting conditions vs. in-class performance."),
+            ("Teacher_Students_Roster", "Section", "Filtered Grade 9 or Grade 10 section assigned to the teacher.", "Group students by section for pacing."),
+            ("Office_Hours_Bookings", "Status & Student Question", "Shows Open/Booked slots and the student's prepared question.", "Review the question before the slot."),
+            ("Stu_<username>", "Record Type & Score (/15)", "Individual student history of Writing Attempts, Worksheets, and 15-Q MCQs.", "Use during 1-on-1 conferences."),
         ]:
             ws_guide.append(list(item))
 
