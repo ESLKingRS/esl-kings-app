@@ -1,9 +1,11 @@
 __pycache__/
 *.py[cod]
+*.sqlite*
 *.db
-*.db-journal
-*.sqlite3
+*.xlsx
+*.docx
 .env
 .streamlit/secrets.toml
-ESL_Kings_Permanent_Hub/
-esl_kings_data/
+ESL_Asal_Permanent_Hub/
+evidence/*
+!evidence/log_sample.png
